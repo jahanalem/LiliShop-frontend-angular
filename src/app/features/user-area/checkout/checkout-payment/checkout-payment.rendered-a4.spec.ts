@@ -107,6 +107,42 @@ describe('rendered A4 payment states',()=>{
       expect(fixture.nativeElement.textContent).toContain('Resume saved checkout');
     } finally { fixture.destroy(); }
   });
+  it('keeps verification pending across a stale Ready poll and resumes status checks without paying again', async () => {
+    const {fixture, component, service, router} = render({
+      confirmation: vi.fn().mockReturnValue(of({checkout: {...ready, state: 'Verifying'}, clientSecret: null})),
+      resumeSavedCheckout: vi.fn().mockReturnValue(of(ready))
+    });
+    try {
+      await component.submitOrder();
+      await vi.advanceTimersByTimeAsync(125000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Waiting for server confirmation');
+      expect(fixture.nativeElement.textContent).not.toContain('Cancel saved checkout');
+      expect(fixture.nativeElement.querySelector('button[mat-raised-button]').disabled).toBe(true);
+      await component.submitOrder();
+      expect(service.confirmation).toHaveBeenCalledOnce();
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+      service.status.mockReturnValue(of({...ready, state: 'PaymentVerified'}));
+      await component.resumeSavedCheckout();
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(router.navigate).toHaveBeenCalledWith(['checkout/success'], {queryParams: {checkout: ready.id}});
+      expect(service.prepareCheckout).toHaveBeenCalledOnce();
+    } finally { fixture.destroy(); }
+  });
+
+  it('keeps a reviewed payment visible and blocks cancellation after reload', async () => {
+    const {fixture, component, service} = render({
+      retainedStatus: vi.fn().mockReturnValue(of({...ready, state: 'ReviewRequired'})),
+      cancelSavedCheckout: vi.fn().mockReturnValue(of({...ready, state: 'Cancelled'}))
+    });
+    try {
+      expect(fixture.nativeElement.textContent).not.toContain('Cancel saved checkout');
+      await component.cancelSavedCheckout();
+      expect(service.cancelSavedCheckout).not.toHaveBeenCalled();
+      expect(component.checkout()?.state).toBe('ReviewRequired');
+    } finally { fixture.destroy(); }
+  });
+
   it('mounts card fields when asynchronously loaded Stripe.js becomes ready',async()=>{
     vi.stubGlobal('Stripe',undefined);
     const {fixture,component}=render();

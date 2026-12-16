@@ -38,7 +38,7 @@
 }
 @if (checkout(); as saved) {
   <p>Saved total: {{ saved.total }} {{ saved.currency }}</p>
-  @if (saved.state !== 'PaymentVerified') {
+  @if (canCancel()) {
     <button mat-stroked-button [disabled]="loading()" (click)="cancelSavedCheckout()">Cancel saved checkout</button>
     <p>Cancelling closes this checkout locally. If you already submitted payment, check its status or contact support before paying again.</p>
   }
