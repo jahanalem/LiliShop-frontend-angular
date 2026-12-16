@@ -75,9 +75,19 @@ export class CheckoutService {
         ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${identity.checkoutId}/resume`, {})
         : this.http.post<CheckoutView>(`${this.baseUrl}checkout`, { ...normalized, requestKey: identity.requestKey });
 
-      return result.pipe(tap(view => localStorage.setItem(key, JSON.stringify({ ...identity, checkoutId: view.id }))));
+      return result.pipe(tap(view => this.saveResponse(key, identity.requestKey, view)));
     }));
   }
+  // Another tab can replace the saved purchase while this request is in flight.
+  private saveResponse(key: string, requestKey: string, view: CheckoutView, cancelling = false): void {
+    const current = this.read(key);
+    if (!current || current.requestKey !== requestKey || (current.checkoutId && current.checkoutId !== view.id)) {
+      throw { error: { code: 'checkout_input_changed' } };
+    }
+    if (cancelling && view.state === 'Cancelled') localStorage.removeItem(key);
+    else if (!current.checkoutId) localStorage.setItem(key, JSON.stringify({ ...current, checkoutId: view.id }));
+  }
+
   private read(key: string): { requestKey: string; fingerprint: string; checkoutId: string | null } | null {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -108,24 +118,36 @@ export class CheckoutService {
       await firstValueFrom(this.baskets.deleteBasket(basket));
     if (this.read(key)?.checkoutId === id) localStorage.removeItem(key);
   }
-  resumeSavedCheckout(): Observable<CheckoutView | null> {
+  resumeSavedCheckout(expectedId?: string): Observable<CheckoutView | null> {
     return from(this.storageKey()).pipe(switchMap(key => {
-      const saved = this.read(key); if (!saved) return of(null);
+      const saved = this.read(key);
+      if (expectedId && saved?.checkoutId !== expectedId) throw { error: { code: 'checkout_input_changed' } };
+      if (!saved) return of(null);
       const result = saved.checkoutId ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${saved.checkoutId}/resume`, {})
         : this.http.post<CheckoutView>(`${this.baseUrl}checkout`, { ...JSON.parse(saved.fingerprint), requestKey: saved.requestKey });
-      return result.pipe(tap(view => localStorage.setItem(key, JSON.stringify({ ...saved, checkoutId: view.id }))));
+      return result.pipe(tap(view => this.saveResponse(key, saved.requestKey, view)));
     }));
   }
   confirmation(id: string): Observable<CheckoutConfirmation> {
-    return this.http.post<CheckoutConfirmation>(`${this.baseUrl}checkout/${id}/confirmation`, {});
+    return this.http.post<CheckoutConfirmation>(`${this.baseUrl}checkout/${id}/confirmation`, {}).pipe(
+      switchMap(async response => {
+        // The signed-in owner or saved purchase can change while confirmation is in flight.
+        const current = this.read(await this.storageKey());
+        if (current?.checkoutId !== id || response.checkout.id !== id) {
+          throw { error: { code: 'checkout_input_changed' } };
+        }
+        return response;
+      })
+    );
   }
-  cancelSavedCheckout(): Observable<CheckoutView | null> {
+  cancelSavedCheckout(expectedId?: string): Observable<CheckoutView | null> {
     return from(this.storageKey()).pipe(switchMap(key => {
       const saved = this.read(key);
+      if (expectedId && saved?.checkoutId !== expectedId) throw { error: { code: 'checkout_input_changed' } };
       // With no server response the original key must first be replayed, not discarded.
       if (saved && !saved.checkoutId) throw { error: { code: 'checkout_outcome_uncertain' } };
       return saved?.checkoutId ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${saved.checkoutId}/cancel`, {})
-        .pipe(tap(view => { if (view.state === 'Cancelled') localStorage.removeItem(key); })) : of(null);
+        .pipe(tap(view => this.saveResponse(key, saved.requestKey, view, true))) : of(null);
     }));
   }
 }

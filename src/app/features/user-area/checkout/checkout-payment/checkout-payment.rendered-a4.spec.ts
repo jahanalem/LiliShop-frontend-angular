@@ -143,6 +143,60 @@ describe('rendered A4 payment states',()=>{
     } finally { fixture.destroy(); }
   });
 
+  it.each(['ReviewRequired', 'Verifying', 'PaymentVerified', 'Expired', 'Cancelled'])(
+    'does not use a delayed confirmation secret after a poll reports %s', async state => {
+      const retained = new Subject<any>();
+      const poll = new Subject<any>();
+      const reply = new Subject<any>();
+      const {fixture, component, service} = render({
+        retainedStatus: vi.fn().mockReturnValue(retained),
+        status: vi.fn().mockReturnValue(poll),
+        confirmation: vi.fn().mockReturnValue(reply)
+      });
+      try {
+        retained.next(ready);
+        await vi.advanceTimersByTimeAsync(0);
+        const pending = component.submitOrder();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(service.confirmation).toHaveBeenCalledOnce();
+        poll.next({...ready, state});
+        reply.next({checkout: ready, clientSecret: 'stale-test-secret'});
+        reply.complete();
+        await pending;
+        expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+        expect(component.checkout()?.state).toBe(state);
+        expect(component.isActivatedSubmitButton()).toBe(true);
+        // An expired purchase can still be cleared through cancellation.
+        expect(component.canCancel()).toBe(state === 'Expired');
+      } finally { fixture.destroy(); }
+    }
+  );
+
+  it('does not replace a verified status with an earlier resume response', async () => {
+    const retained = new Subject<any>();
+    const poll = new Subject<any>();
+    const resume = new Subject<any>();
+    const {fixture, component, router, service} = render({
+      retainedStatus: vi.fn().mockReturnValue(retained),
+      status: vi.fn().mockReturnValue(poll),
+      resumeSavedCheckout: vi.fn().mockReturnValue(resume)
+    });
+    try {
+      retained.next(ready);
+      await vi.advanceTimersByTimeAsync(0);
+      const pending = component.resumeSavedCheckout();
+      poll.next({...ready, state: 'PaymentVerified'});
+      resume.next(ready);
+      resume.complete();
+      await pending;
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(component.checkout()?.state).toBe('PaymentVerified');
+      expect(component.canCancel()).toBe(false);
+      expect(router.navigate).toHaveBeenCalledOnce();
+      expect(service.status).toHaveBeenCalledOnce();
+    } finally { fixture.destroy(); }
+  });
+
   it('mounts card fields when asynchronously loaded Stripe.js becomes ready',async()=>{
     vi.stubGlobal('Stripe',undefined);
     const {fixture,component}=render();

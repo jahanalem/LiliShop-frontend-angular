@@ -26,6 +26,67 @@ describe('durable checkout browser identity',()=>{
     service.prepareCheckout(input).subscribe();await tick();http.expectOne(r=>r.url.endsWith('/checkout')).flush({id:'saved',state:'Ready'});
     service.prepareCheckout(input).subscribe();await tick();http.expectOne(r=>r.url.endsWith('/checkout/saved/resume')).flush({id:'saved',state:'Ready'});
   });
+  it.each(['prepare', 'resume', 'cancel'])(
+    'keeps a newer saved checkout when an old %s response arrives', async operation => {
+      const key = 'lilishop.checkout.v1:1';
+      service.prepareCheckout(input).subscribe();
+      await tick();
+      http.expectOne(r => r.url.endsWith('/checkout')).flush({id: 'first', state: 'Ready'});
+      const request = operation === 'cancel' ? service.cancelSavedCheckout()
+        : operation === 'resume' ? service.resumeSavedCheckout() : service.prepareCheckout(input);
+      const error = vi.fn();
+      const next = vi.fn();
+      request.subscribe({next, error});
+      await tick();
+      const old = http.expectOne(r => r.url.includes('/checkout/first/'));
+      const newer = JSON.stringify({requestKey: 'new-key', fingerprint: JSON.stringify(input), checkoutId: 'second'});
+      localStorage.setItem(key, newer);
+      old.flush({id: 'first', state: operation === 'cancel' ? 'Cancelled' : 'Ready'});
+      expect(localStorage.getItem(key)).toBe(newer);
+      expect(next).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith({error: {code: 'checkout_input_changed'}});
+    }
+  );
+
+  it.each(['resume', 'cancel'])('never sends %s for a different tab’s saved purchase', async action => {
+    const key = 'lilishop.checkout.v1:1';
+    const current = JSON.stringify({requestKey: 'key', fingerprint: JSON.stringify(input), checkoutId: 'other'});
+    localStorage.setItem(key, current);
+    const error = vi.fn();
+    const response = action === 'cancel' ? service.cancelSavedCheckout('shown') : service.resumeSavedCheckout('shown');
+    response.subscribe({error});
+    await tick();
+    expect(error).toHaveBeenCalledWith({error: {code: 'checkout_input_changed'}});
+    http.expectNone(request => request.url.includes('/checkout'));
+    expect(localStorage.getItem(key)).toBe(current);
+  });
+
+  it.each(['other purchase', 'different owner', 'wrong response', 'unchanged'])(
+    'checks the current purchase before releasing a confirmation secret for %s', async scenario => {
+      const key = 'lilishop.checkout.v1:1';
+      const original = JSON.stringify({requestKey: 'key', fingerprint: JSON.stringify(input), checkoutId: 'first'});
+      localStorage.setItem(key, original);
+      const next = vi.fn();
+      const error = vi.fn();
+      service.confirmation('first').subscribe({next, error});
+      await tick();
+      const pending = http.expectOne(r => r.url.endsWith('/checkout/first/confirmation'));
+      if (scenario === 'other purchase') localStorage.setItem(key, JSON.stringify({...JSON.parse(original), checkoutId: 'second'}));
+      if (scenario === 'different owner') user.next({id: 2, email: 'other@example.test', token: 'synthetic'});
+      const reply = {checkout: {id: scenario === 'wrong response' ? 'second' : 'first', state: 'Ready'}, clientSecret: 'synthetic'};
+      pending.flush(reply);
+      await tick();
+      if (scenario === 'unchanged') {
+        expect(next).toHaveBeenCalledWith(reply);
+        expect(error).not.toHaveBeenCalled();
+      } else {
+        expect(next).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalledWith({error: {code: 'checkout_input_changed'}});
+      }
+      expect(localStorage.getItem(key)).not.toContain('clientSecret');
+    }
+  );
+
   it('rejects changed purchase identity before a network request',async()=>{
     service.prepareCheckout(input).subscribe();await tick();http.expectOne(r=>r.url.endsWith('/checkout')).flush({id:'saved',state:'Ready'});
     const failure=vi.fn();service.prepareCheckout({...input,deliveryMethodId:2}).subscribe({error:failure});await tick();expect(failure).toHaveBeenCalled();http.expectNone(r=>r.url.includes('/checkout'));
