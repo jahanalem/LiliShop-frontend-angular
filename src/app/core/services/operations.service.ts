@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
 import { environment } from 'src/environments/environment';
+import { ShipmentAction, ShipmentCommand, ShipmentPlan } from 'src/app/shared/models/shipments';
 import { CheckoutDetail, ControlsStatus, InboxDetail, MailRow, OperationsKind, OperationsPage, OperationsQuery, OperationsRow, OperationsSummary, OrderDetail, WorkDetail } from 'src/app/shared/models/operations';
 
 @Injectable({providedIn: 'root'})
@@ -20,5 +21,14 @@ export class OperationsService {
   work(id: string) { return this.http.get<WorkDetail>(`${this.base}/processing/${encodeURIComponent(id)}`, this.options); }
   mail(id: string) { return this.http.get<MailRow>(`${this.base}/mail/${encodeURIComponent(id)}`, this.options); }
   order(id: string) { return this.http.get<OrderDetail>(`${this.base}/orders/${encodeURIComponent(id)}`, this.options); }
+  shipments(orderId: number) {
+    return this.http.get<ShipmentPlan>(`${this.base}/orders/${orderId}/shipments`, this.options);
+  }
+
+  changeShipment(orderId: number, parcelId: string | null, command: ShipmentCommand) {
+    const suffix = parcelId ? `/${encodeURIComponent(parcelId)}/void` : '';
+    return this.http.post<ShipmentAction>(`${this.base}/orders/${orderId}/shipments${suffix}`, command, this.options);
+  }
+
   controls() { return this.http.get<ControlsStatus>(`${this.base}/controls`, this.options); }
 }

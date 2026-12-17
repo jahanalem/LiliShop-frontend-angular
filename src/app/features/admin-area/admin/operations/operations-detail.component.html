@@ -1,6 +1,6 @@
 <section class="operations">
 
-  <div class="heading"><div><p class="eyebrow">LiliShop &middot; {{ 'ReadOnly' | opsText }}</p><h1>{{ (kind==='orders'?'Order':kind) | opsText }}</h1></div><button mat-stroked-button (click)="refresh()" [disabled]="loading()||busy()"><mat-icon>refresh</mat-icon>{{ 'Refresh' | opsText }}</button></div>
+  <div class="heading"><div><p class="eyebrow">LiliShop &middot; {{ (kind === 'orders' ? 'Title' : 'ReadOnly') | opsText }}</p><h1>{{ (kind==='orders'?'Order':kind) | opsText }}</h1></div><button mat-stroked-button (click)="refresh()" [disabled]="loading()||busy()"><mat-icon>refresh</mat-icon>{{ 'Refresh' | opsText }}</button></div>
 
   <app-ops-nav /><a mat-button [routerLink]="backPath" [queryParams]="backQuery"><mat-icon>arrow_back</mat-icon>{{ 'Back' | opsText }}</a>
 
@@ -35,7 +35,14 @@
 
     @if(moneyRecord();as m){<section class="panel"><div class="section-heading"><h2>{{ 'SnapshotState' | opsText }}</h2><app-ops-badge [value]="m.snapshotState" /></div>@if(!m.complete){<p class="notice">{{ 'UnresolvedMoney' | opsText }}</p>}<div class="money-grid"><div><small>{{ 'Subtotal' | opsText }}</small><bdi>{{ money(m.subtotal,m.currency) }}</bdi></div><div><small>{{ 'Shipping' | opsText }}</small><bdi>{{ money(m.shipping,m.currency) }}</bdi></div><div><small>{{ 'Total' | opsText }}</small><bdi>{{ money(m.total,m.currency) }}</bdi></div></div><dl class="facts"><dt>{{ 'Currency' | opsText }}</dt><dd><bdi>{{ m.currency?.toUpperCase()??t('Unavailable') }}</bdi></dd><dt>{{ 'RecordedAt' | opsText }}</dt><dd>{{ time(m.recordedAt) }} UTC</dd><dt>{{ 'EvidenceInvoice' | opsText }}</dt><dd>@if(m.evidenceInvoiceId){<a [routerLink]="['/admin/invoices',m.evidenceInvoiceId]">{{ 'Invoice' | opsText }} #{{ m.evidenceInvoiceId }}</a>}@else { {{ (m.evidenceStatus==='Unavailable'?'EvidenceUnavailable':'NotRecorded') | opsText }} }</dd></dl></section>}
 
-    @if(order();as d){<section class="panel"><h2>{{ 'Order' | opsText }} #{{ d.id }}</h2><p>{{ d.status }} &middot; {{ time(d.orderDate) }} UTC</p><h3>{{ 'Lines' | opsText }}</h3><app-ops-lines [lines]="d.lines" [currency]="d.money.currency" /></section>}
+    @if(order();as d){<section class="panel"><h2>{{ 'Order' | opsText }} #{{ d.id }}</h2><p>{{ d.status }} &middot; {{ time(d.orderDate) }} UTC</p><h3>{{ 'Lines' | opsText }}</h3><app-ops-lines [lines]="d.lines" [currency]="d.money.currency" /></section>
+
+      @if (d.flowVersion === 1) {
+        <app-order-parcels [orderId]="d.id" />
+      } @else {
+        <p class="muted">{{ 'HistoricalOrder' | opsText }}</p>
+      }
+    }
 
     @if(work();as d){<section class="panel"><div class="section-heading"><h2>{{ 'processing' | opsText }} &middot; {{ 'Order' | opsText }} #{{ d.orderId }}</h2><app-ops-badge [value]="d.execution?.state??'NotInitialized'" /></div><dl class="facts"><dt>{{ 'Handoff' | opsText }}</dt><dd><app-ops-id [value]="d.id" /></dd><dt>{{ 'Attempt' | opsText }}</dt><dd><app-ops-id [value]="d.attemptId" /></dd></dl><details class="muted"><summary>{{ 'HistoricalLabel' | opsText }}</summary><p><bdi>{{ d.historicalHandoffState }}</bdi> &middot; {{ 'HistoricalHelp' | opsText }}</p></details>
 

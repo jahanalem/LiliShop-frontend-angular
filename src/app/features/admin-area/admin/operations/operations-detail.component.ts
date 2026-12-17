@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, Input, OnInit, signal, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { OrderParcelsComponent } from './order-parcels.component';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BehaviorSubject, catchError, combineLatest, map, Observable, of, switchMap, tap } from 'rxjs';
@@ -14,7 +15,7 @@ import { CheckoutDetail, InboxDetail, MailRow, OrderDetail, WorkDetail } from 's
 import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsLinesComponent, OperationsNavComponent, OperationsTextPipe } from './operations-ui';
 
 type Payload = CheckoutDetail|InboxDetail|WorkDetail|OrderDetail|MailRow;
-@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
+@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OrderParcelsComponent,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
 export class OperationsDetailComponent extends OperationsDisplay implements OnInit {
   @Input() kind = 'checkouts';
   private service=inject(OperationsService);private actions=inject(FulfillmentService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);

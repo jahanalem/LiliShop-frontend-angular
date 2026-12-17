@@ -22,6 +22,25 @@ export const operationsFallback: Record<string,string> = {
 
   AcceptedShipping:'Accepted shipping quote', Destination:'Destination country', Service:'Service', RateRevision:'Rate revision', QuoteAcceptedAt:'Accepted at',
 
+  OrderParcels:'Order parcels', ParcelAllocation:'Parcel allocation', ParcelAllocated:'Allocated', ParcelAvailable:'Available',
+  ParcelUnits:'Units for this parcel', ParcelFulfilled:'Fulfilled', ParcelLine:'Line', ParcelHistory:'Parcel history',
+  ParcelHelp:'Enter whole units for the lines to include. Leave other lines blank. Drafts reserve allocation until voided.',
+  ParcelFullyAllocated:'All units are allocated to draft parcels. Dispatch is still pending.',
+  ParcelReason:'Reason for this action', CreateParcel:'Create draft parcel', Draft:'Draft', Voided:'Voided',
+  VoidDraft:'Void draft', ConfirmVoid:'Confirm void', KeepDraft:'Keep draft',
+  VoidHelp:'Voiding makes these units available for another parcel. Confirm the parcel ID and enter a reason.',
+  ParcelCreated:'Draft parcel created', ParcelVoided:'Draft parcel voided',
+  ParcelConflict:'Parcel information changed. Check the latest quantities and history before continuing.',
+  ParcelUncertain:'The result is uncertain. Retry the same request or refresh to check parcel history.',
+  RetryParcel:'Retry same request',
+  HistoricalOrder:'Parcel allocation requires verified checkout records for this order.',
+  PaymentReview:'Parcel allocation is on hold while payment evidence is under review.',
+  PaymentUnverified:'Parcel allocation requires verified payment and its fulfillment handoff.',
+  ProcessingIncomplete:'Stock posting and invoice processing must finish before parcel allocation.',
+  DestinationUnavailable:'This order requires a saved German destination and EUR for parcel allocation.',
+  ServiceMissing:'The saved delivery service is missing.',
+  EvidenceConflict:'The purchase, payment, stock or invoice records need review before parcel allocation.',
+
   GlobalScope:'All authorised records', FilterScope:'Matching current filters', Snapshot:'Snapshot', Refresh:'Refresh', Updated:'Last updated', UTC:'All times UTC',
 
   Search:'Search by identifier', SearchHint:'Use a checkout, attempt, processing, order or invoice ID where applicable. Inbox search accepts receipt or event IDs.',

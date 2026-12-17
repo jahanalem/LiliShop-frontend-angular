@@ -1,0 +1,136 @@
+import { ChangeDetectionStrategy, Component, inject, Input, OnChanges, OnDestroy, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { Subscription } from 'rxjs';
+import { OperationsService } from 'src/app/core/services/operations.service';
+import { ShipmentCommand, ShipmentPlan } from 'src/app/shared/models/shipments';
+import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsTextPipe } from './operations-ui';
+
+@Component({
+  selector: 'app-order-parcels',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, OperationsBadgeComponent,
+    OperationsIdComponent, OperationsTextPipe],
+  templateUrl: './order-parcels.component.html',
+  styleUrls: ['./operations.scss', './order-parcels.component.scss'],
+})
+export class OrderParcelsComponent extends OperationsDisplay implements OnChanges, OnDestroy {
+  @Input({ required: true }) orderId!: number;
+  private readonly service = inject(OperationsService);
+  private request?: Subscription;
+  readonly plan = signal<ShipmentPlan | null>(null);
+  readonly busy = signal(false);
+  readonly message = signal('');
+  readonly error = signal('');
+  readonly voiding = signal<string | null>(null);
+  readonly retry = signal<ShipmentCommand | null>(null);
+  quantities: Record<number, number | null> = {};
+  reason = '';
+
+  ngOnChanges(): void {
+    this.request?.unsubscribe();
+    this.busy.set(false);
+    this.load();
+  }
+
+  ngOnDestroy(): void {
+    this.request?.unsubscribe();
+  }
+
+  load(message = ''): void {
+    if (this.busy()) return;
+    this.plan.set(null);
+    this.resetForm();
+    this.message.set(message);
+    this.busy.set(true);
+    this.request = this.service.shipments(this.orderId).subscribe({
+      next: plan => {
+        if (plan.orderId === this.orderId) this.plan.set(plan);
+        else this.error.set('Temporary');
+        this.busy.set(false);
+      },
+      error: error => {
+        this.error.set(this.failure(error.status));
+        this.busy.set(false);
+      },
+    });
+  }
+
+  resetForm(parcel: string | null = null): void {
+    this.reason = '';
+    this.quantities = {};
+    this.voiding.set(parcel);
+    this.retry.set(null);
+    this.error.set('');
+    this.message.set('');
+  }
+
+  canCreate(plan: ShipmentPlan): boolean {
+    return !plan.blockReason && plan.lines.some(line => line.available > 0);
+  }
+
+  canSubmit(): boolean {
+    const plan = this.plan();
+    const reason = this.reason.trim();
+    if (!plan || plan.blockReason || this.busy() || this.retry() || !reason || reason.length > 300) return false;
+    if (this.voiding()) return plan.parcels.some(p => p.id === this.voiding() && p.state === 'Draft');
+
+    let selected = false;
+    for (const line of plan.lines) {
+      const quantity = this.quantities[line.orderItemId];
+      if (quantity == null) continue;
+      if (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > line.available) return false;
+      selected = true;
+    }
+    return selected;
+  }
+
+  submit(): void {
+    const plan = this.plan();
+    if (!plan || !this.canSubmit()) return;
+    const items = plan.lines.flatMap(line => {
+      const quantity = this.quantities[line.orderItemId];
+      return quantity == null ? [] : [{ orderItemId: line.orderItemId, quantity }];
+    });
+    this.send({
+      commandId: crypto.randomUUID(),
+      expectedRevision: plan.revision,
+      reason: this.reason.trim(),
+      items: this.voiding() ? [] : items,
+    });
+  }
+
+  retryCommand(): void {
+    const command = this.retry();
+    if (command && !this.busy()) this.send(command);
+  }
+
+  private send(command: ShipmentCommand): void {
+    const parcel = this.voiding();
+    this.busy.set(true);
+    this.error.set('');
+    this.message.set('');
+    this.request = this.service.changeShipment(this.orderId, parcel, command).subscribe({
+      next: result => {
+        this.busy.set(false);
+        this.load(result.action === 'Created' ? 'ParcelCreated' : 'ParcelVoided');
+      },
+      error: error => {
+        this.busy.set(false);
+        if (error.status === 409 || error.status === 404) {
+          this.load('ParcelConflict');
+        } else if (error.status === 0 || error.status >= 500 || error.status === 408) {
+          // A lost response can follow a committed action. Only replay this exact command.
+          this.retry.set(command);
+          this.error.set('ParcelUncertain');
+        } else {
+          this.retry.set(null);
+          this.error.set(error.status === 401 || error.status === 403 ? 'Forbidden' : 'ActionFailed');
+        }
+      },
+    });
+  }
+}

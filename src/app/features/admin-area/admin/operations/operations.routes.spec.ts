@@ -95,9 +95,160 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
     http.expectOne(r=>r.url.endsWith('/checkouts/'+id)).flush({checkout:{...row,attemptId:id,amountMinor:7510,currency:'jpy'},money:null});h.detectChanges();
     expect(h.routeNativeElement?.textContent).toContain('7,510 minor units');expect(h.routeNativeElement?.textContent).not.toContain('75.10');
   });
+  describe('order parcel allocation', () => {
+    const path = '/operations/orders/12/shipments';
+    const lines = [
+      { orderItemId: 31, name: 'Coat', sku: 'TEST-31', purchased: 3, fulfilled: 3, allocated: 1, available: 2 },
+      { orderItemId: 32, name: 'Scarf', sku: 'TEST-32', purchased: 1, fulfilled: 1, allocated: 0, available: 1 },
+    ];
+    const draft = { id, revision: 1, service: 'standard', state: 'Draft', createdAt: now,
+      items: [{ orderItemId: 31, quantity: 1 }] };
+    const plan = {
+      orderId: 12, blockReason: null, countryCode: 'DE', service: 'standard', emailState: 'UnknownDelivery',
+      revision: 1, lines, parcels: [draft], history: [
+        { action: 'Created', shipmentId: id, shipmentRevision: 1, revision: 1, actorId: 42, createdAt: now, reason: 'First box' },
+      ],
+    };
+    let harness: RouterTestingHarness;
+    let panel: HTMLElement;
+
+    function request(method = 'GET', suffix = '') {
+      const match = http.expectOne(r => r.url.endsWith(path + suffix) && r.method === method);
+      expect(match.request.context.get(HANDLE_ERROR_LOCALLY)).toBe(true);
+      return match;
+    }
+
+    async function open(current: object = plan) {
+      configure();
+      harness = await RouterTestingHarness.create('/admin/operations/orders/12');
+      http.expectOne(r => r.url.endsWith('/orders/12')).flush({
+        id: 12, orderDate: now, status: 'PaymentReceived', flowVersion: 1, lines: [],
+        money: { currency: 'eur', complete: true, subtotal: 60, shipping: 5, total: 65, snapshotState: 'Captured' },
+      });
+      harness.detectChanges();
+      request().flush(current);
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      panel = harness.routeNativeElement!.querySelector('app-order-parcels')!;
+    }
+
+    function button(text: string) {
+      const result = Array.from(panel.querySelectorAll('button')).find(b => b.textContent?.trim() === text);
+      if (!result) throw new Error('Missing button ' + text);
+      return result;
+    }
+
+    function enter(selector: string, value: string) {
+      const input = panel.querySelector<HTMLInputElement>(selector)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      harness.detectChanges();
+    }
+
+    const quantity = 'input[type=number]';
+    const reason = 'input[matInput]';
+    const create = 'Create draft parcel';
+
+    it('shows line balances and history, validates quantities and sends only the selected units', async () => {
+      await open();
+      expect(panel.textContent).toContain('First box');
+      expect(panel.textContent).toContain('Operator #42');
+      expect(panel.textContent).toContain('TEST-31');
+      expect(panel.querySelector<HTMLInputElement>(quantity)?.max).toBe('2');
+      enter(quantity, '1');
+      expect(button(create).disabled).toBe(true);
+      enter(reason, '  Second box  ');
+      for (const invalid of ['0', '-1', '1.5', '3']) {
+        enter(quantity, invalid);
+        expect(button(create).disabled).toBe(true);
+      }
+      enter(quantity, '2');
+      button(create).click();
+      harness.detectChanges();
+      expect(button(create).disabled).toBe(true);
+      const submission = request('POST');
+      expect(submission.request.body).toEqual({
+        commandId: expect.any(String), expectedRevision: 1, reason: 'Second box',
+        items: [{ orderItemId: 31, quantity: 2 }],
+      });
+      submission.flush({ action: 'Created' });
+      request().flush({ ...plan, revision: 2, lines: [{ ...lines[0], allocated: 3, available: 0 }, lines[1]] });
+      harness.detectChanges();
+      expect(panel.querySelectorAll(quantity)).toHaveLength(1);
+      expect(panel.textContent).toContain('Draft parcel created');
+    });
+
+    it('keeps the original command and revision when a response is lost', async () => {
+      await open();
+      enter(quantity, '1');
+      enter(reason, 'Ready for packing');
+      button(create).click();
+      const original = request('POST');
+      original.error(new ProgressEvent('offline'));
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      expect(panel.querySelector<HTMLInputElement>(quantity)?.disabled).toBe(true);
+      expect(panel.querySelector<HTMLInputElement>(reason)?.disabled).toBe(true);
+      expect(button(create).disabled).toBe(true);
+      button('Retry same request').click();
+      const retry = request('POST');
+      expect(retry.request.body).toEqual(original.request.body);
+      retry.flush({ action: 'Created' });
+      request().flush({ ...plan, revision: 2 });
+      harness.detectChanges();
+      expect(panel.textContent).not.toContain('Retry same request');
+    });
+
+    it('reloads stale allocations and requires a fresh selection after conflict', async () => {
+      await open();
+      enter(quantity, '1');
+      enter(reason, 'New draft');
+      button(create).click();
+      request('POST').flush({ code: 'shipment_revision_conflict' }, { status: 409, statusText: 'Conflict' });
+      request().flush({ ...plan, revision: 2, lines: lines.map(l => ({ ...l, allocated: l.purchased, available: 0 })) });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Parcel information changed');
+      expect(panel.textContent).toContain('All units are allocated');
+      expect(panel.querySelector(quantity)).toBeNull();
+      expect(panel.textContent).not.toContain(create);
+    });
+
+    it('requires an explicit reason to void and retains the historical parcel', async () => {
+      await open();
+      button('Void draft').click();
+      harness.detectChanges();
+      expect(panel.querySelector(quantity)).toBeNull();
+      expect(button('Confirm void').disabled).toBe(true);
+      enter(reason, 'Repack together');
+      button('Confirm void').click();
+      const post = request('POST', '/' + id + '/void');
+      expect(post.request.body).toEqual({
+        commandId: expect.any(String), expectedRevision: 1, reason: 'Repack together', items: [],
+      });
+      post.flush({ action: 'Voided' });
+      request().flush({ ...plan, revision: 2, parcels: [{ ...draft, state: 'Voided', revision: 2 }] });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Voided');
+      expect(panel.textContent).not.toContain('Void draft');
+    });
+
+    it.each(['PaymentReview', 'ProcessingIncomplete', 'EvidenceConflict', 'DestinationUnavailable'])(
+      'retains history and hides actions when blocked by %s', async blockReason => {
+        await open({ ...plan, blockReason, lines: [] });
+        expect(panel.textContent).toContain('First box');
+        expect(panel.textContent).not.toContain('Void draft');
+        expect(panel.textContent).not.toContain(create);
+        expect(panel.querySelector('input')).toBeNull();
+        expect(panel.querySelector('[role=status]')?.textContent?.trim()).toBeTruthy();
+      });
+  });
+
   it('renders saved USD, unavailable historical totals and only a validated invoice evidence link',async()=>{
     configure();const h=await RouterTestingHarness.create('/admin/operations/orders/12');
     http.expectOne(r=>r.url.endsWith('/orders/12')).flush({id:12,orderDate:now,status:'PaymentReceived',lines:[],money:{subtotal:60,shipping:null,total:null,currency:'usd',snapshotState:'Unresolved',complete:false,recordedAt:null,evidenceInvoiceId:null,evidenceStatus:'Unavailable'}});h.detectChanges();
+    expect(h.routeNativeElement!.textContent).toContain('Parcel allocation requires verified checkout records');
+    http.expectNone(r => r.url.endsWith('/orders/12/shipments'));
     const text=h.routeNativeElement!.textContent!;expect(text).toContain('$60.00');expect(text).toContain('Historical money is unresolved');expect(text).toContain('Unavailable');expect(text).not.toContain('€');
     expect(h.routeNativeElement!.querySelector('a[href^="/admin/invoices/"]')).toBeNull();
     h.routeNativeElement!.querySelector<HTMLButtonElement>('.heading button')!.click();

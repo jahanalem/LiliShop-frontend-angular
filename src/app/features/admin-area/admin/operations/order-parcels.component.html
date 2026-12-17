@@ -1,0 +1,114 @@
+<section class="panel" aria-labelledby="parcel-heading">
+  <div class="section-heading">
+    <h2 id="parcel-heading">{{ 'OrderParcels' | opsText }}</h2>
+    <button mat-stroked-button type="button" [disabled]="busy()" (click)="load()">{{ 'Refresh' | opsText }}</button>
+  </div>
+
+  @if (message()) { <p role="status">{{ message() | opsText }}</p> }
+  @if (error()) { <p role="alert">{{ error() | opsText }}</p> }
+  @if (retry()) {
+    <button mat-flat-button type="button" [disabled]="busy()" (click)="retryCommand()">{{ 'RetryParcel' | opsText }}</button>
+  }
+
+  @if (plan(); as current) {
+    @let creating = canCreate(current) && !voiding();
+    <div class="parcel-info">
+      @if (current.countryCode) { <span>{{ 'Destination' | opsText }} · <bdi>{{ current.countryCode }}</bdi></span> }
+      @if (current.service) { <span>{{ 'Service' | opsText }} · <bdi>{{ current.service }}</bdi></span> }
+      @if (current.emailState) { <span>{{ 'mail' | opsText }} · <app-ops-badge [value]="current.emailState" /></span> }
+    </div>
+
+    @if (current.blockReason) {
+      <p role="status">{{ current.blockReason | opsText }}</p>
+    } @else {
+      @if (creating) {
+        <p class="muted">{{ 'ParcelHelp' | opsText }}</p>
+      } @else if (!voiding()) {
+        <p role="status">{{ 'ParcelFullyAllocated' | opsText }}</p>
+      }
+      <div class="table-scroll">
+        <table [attr.aria-label]="'ParcelAllocation' | opsText">
+          <thead>
+            <tr>
+              <th scope="col">{{ 'Product' | opsText }}</th>
+              <th scope="col">{{ 'Quantity' | opsText }}</th>
+              <th scope="col">{{ 'ParcelFulfilled' | opsText }}</th>
+              <th scope="col">{{ 'ParcelAllocated' | opsText }}</th>
+              <th scope="col">{{ 'ParcelAvailable' | opsText }}</th>
+              @if (creating) { <th scope="col">{{ 'ParcelUnits' | opsText }}</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (line of current.lines; track line.orderItemId) {
+              <tr>
+                <td><bdi>{{ line.name }}</bdi><small>#{{ line.orderItemId }} · {{ line.sku }}</small></td>
+                <td>{{ line.purchased }}</td><td>{{ line.fulfilled }}</td>
+                <td>{{ line.allocated }}</td><td>{{ line.available }}</td>
+                @if (creating) {
+                  <td>
+                    @if (line.available > 0) {
+                      <input type="number" min="1" step="1" [max]="line.available"
+                        [disabled]="busy() || !!retry()" [(ngModel)]="quantities[line.orderItemId]"
+                        [attr.aria-label]="t('ParcelUnits') + ' · ' + line.name + ' #' + line.orderItemId" />
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (!current.blockReason && (creating || voiding())) {
+      @if (voiding(); as id) {
+        <p>{{ 'VoidHelp' | opsText }} <bdi>{{ id }}</bdi></p>
+      }
+      <div class="parcel-form">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ 'ParcelReason' | opsText }}</mat-label>
+          <input matInput required maxlength="300" [(ngModel)]="reason" [disabled]="busy() || !!retry()" />
+        </mat-form-field>
+        <button mat-flat-button type="button" [disabled]="!canSubmit()" (click)="submit()">
+          {{ (voiding() ? 'ConfirmVoid' : 'CreateParcel') | opsText }}
+        </button>
+        @if (voiding() && !retry()) {
+          <button mat-button type="button" [disabled]="busy()" (click)="resetForm()">{{ 'KeepDraft' | opsText }}</button>
+        }
+      </div>
+    }
+
+    @for (parcel of current.parcels; track parcel.id) {
+      <article class="parcel">
+        <div>
+          <app-ops-badge [value]="parcel.state" />
+          <app-ops-id [value]="parcel.id" />
+          <div class="muted">{{ parcel.service }} · {{ time(parcel.createdAt) }} UTC</div>
+          @for (item of parcel.items; track item.orderItemId) {
+            <span class="parcel-item">{{ 'ParcelLine' | opsText }} #{{ item.orderItemId }} × {{ item.quantity }}</span>
+          }
+        </div>
+        @if (parcel.state === 'Draft' && !current.blockReason && !voiding()) {
+          <button mat-stroked-button type="button" [disabled]="busy() || !!retry()" (click)="resetForm(parcel.id)">
+            {{ 'VoidDraft' | opsText }}
+          </button>
+        }
+      </article>
+    }
+    @if (current.history.length) {
+      <details>
+        <summary>{{ 'ParcelHistory' | opsText }} ({{ current.history.length }})</summary>
+        @for (entry of current.history; track entry.revision) {
+          <p>
+            <strong>#{{ entry.revision }} · {{ (entry.action === 'Created' ? 'ParcelCreated' : 'ParcelVoided') | opsText }}</strong>
+            <br /><bdi>{{ entry.shipmentId }}</bdi> · {{ 'Revision' | opsText }} {{ entry.shipmentRevision }}
+            <br />{{ 'Actor' | opsText }} #{{ entry.actorId }} · {{ time(entry.createdAt) }} UTC
+            <br /><bdi>{{ entry.reason }}</bdi>
+          </p>
+        }
+      </details>
+    }
+  } @else if (busy()) {
+    <p role="status">{{ 'Loading' | opsText }}</p>
+  }
+</section>
