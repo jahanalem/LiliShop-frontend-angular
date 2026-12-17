@@ -60,7 +60,7 @@ describe('CheckoutDeliveryComponent', () => {
         component = fixture.componentInstance;
 
         const checkoutModel = signal<CheckoutData>({
-            address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '' },
+            address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '', countryCode: '' },
             delivery: { deliveryMethod: null },
             payment: { nameOnCard: '' },
         });

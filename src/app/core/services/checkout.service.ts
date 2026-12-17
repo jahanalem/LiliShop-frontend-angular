@@ -1,6 +1,7 @@
 import { BasketService } from './basket.service';
 import { AccountService } from './account.service';
 import { CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration } from 'src/app/shared/models/checkout';
+import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
 import { catchError, map, Observable, of, from, firstValueFrom, switchMap, take, tap } from 'rxjs';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
@@ -72,6 +73,7 @@ export class CheckoutService {
   // Use stable field order and the server's whitespace rules for old and new fingerprints.
   private normalize(input: CheckoutInput): CheckoutInput {
     const a = input.shipToAddress;
+    const countryCode = normalizeDeliveryCountryCode(a.countryCode);
     const lines = input.lines.map(line => ({
       productId: line.productId, productVariantId: line.productVariantId ?? undefined, quantity: line.quantity
     })).sort((x, y) => x.productId - y.productId || (x.productVariantId ?? 0) - (y.productVariantId ?? 0));
@@ -79,7 +81,8 @@ export class CheckoutService {
       basketId: input.basketId.trim(), deliveryMethodId: input.deliveryMethodId,
       shipToAddress: {
         firstName: a.firstName.trim(), lastName: a.lastName.trim(), street: a.street.trim(),
-        city: a.city.trim(), state: a.state.trim(), zipCode: a.zipCode.trim()
+        city: a.city.trim(), state: a.state.trim(), zipCode: a.zipCode.trim(),
+        ...(countryCode === null ? {} : { countryCode })
       },
       lines
     };

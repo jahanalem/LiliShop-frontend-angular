@@ -3,7 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { ChangeDetectionStrategy, Component, inject, input, OnDestroy } from '@angular/core';
 import { Subject, catchError, of, takeUntil, tap } from 'rxjs';
-import { IAddress } from 'src/app/shared/models/address';
+import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 import { AccountService } from 'src/app/core/services/account.service';
 import { NotificationService } from 'src/app/core/services/notification.service';
 import { RouterModule } from '@angular/router';
@@ -40,10 +40,14 @@ export class CheckoutAddressComponent implements OnDestroy {
   }
 
   saveUserAddress(): void {
-    const address = this.checkoutForm().address().value() as IAddress;
+    const fields = this.checkoutForm().address;
+    const { countryCode, ...address } = fields().value();
+    const update = fields.countryCode().dirty()
+      ? { ...address, countryCode: normalizeDeliveryCountryCode(countryCode) }
+      : address;
 
     this.accountService
-      .updateAddress(address)
+      .updateAddress(update)
       .pipe(
         takeUntil(this.destroy$),
         tap(() => this.notificationService.showSuccess(this.translationService.translate(TranslationKeys.Checkout.AddressSaved))),

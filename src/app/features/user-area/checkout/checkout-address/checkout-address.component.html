@@ -25,6 +25,10 @@
     <div class="form-field">
       <app-text-input [label]="TranslationKeys.Checkout.ZipCode | translate" [field]="checkoutForm().address.zipCode"></app-text-input>
     </div>
+    <div class="form-field">
+      <app-text-input [label]="TranslationKeys.Checkout.DeliveryCountryCode | translate"
+        [field]="checkoutForm().address.countryCode" autocomplete="country"></app-text-input>
+    </div>
   </div>
 
   <div class="action-buttons">

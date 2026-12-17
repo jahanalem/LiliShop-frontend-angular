@@ -2,11 +2,12 @@ import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service
 import { OrderTotalsComponent } from 'src/app/shared/components/order-totals/order-totals.component';
 import { MatCardModule } from '@angular/material/card';
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
-import { form, required } from '@angular/forms/signals';
+import { form, required, validate } from '@angular/forms/signals';
 import { catchError, of, tap } from 'rxjs';
 import { AccountService } from 'src/app/core/services/account.service';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { IAddress } from 'src/app/shared/models/address';
+import { isValidDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 import { IBasketTotals } from 'src/app/shared/models/basket';
 import { IDeliveryMethod } from 'src/app/shared/models/deliveryMethod';
 import { MatStepperModule } from '@angular/material/stepper';
@@ -26,6 +27,7 @@ export interface CheckoutAddress {
   city: string;
   state: string;
   zipCode: string;
+  countryCode: string;
 }
 
 export interface CheckoutData {
@@ -54,7 +56,7 @@ export class CheckoutComponent implements OnInit {
 
   // The whole checkout is one signal model; its shape is the form's shape.
   readonly checkoutModel = signal<CheckoutData>({
-    address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '' },
+    address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '', countryCode: '' },
     delivery: { deliveryMethod: null },
     payment: { nameOnCard: '' },
   });
@@ -68,6 +70,10 @@ export class CheckoutComponent implements OnInit {
     required(path.address.city, { message: this.requiredMessage(TranslationKeys.Checkout.City) });
     required(path.address.state, { message: this.requiredMessage(TranslationKeys.Checkout.State) });
     required(path.address.zipCode, { message: this.requiredMessage(TranslationKeys.Checkout.ZipCode) });
+    validate(path.address.countryCode, ({ value }) => isValidDeliveryCountryCode(value()) ? null : {
+      kind: 'countryCode',
+      message: this.translationService.translate(TranslationKeys.Checkout.InvalidCountryCode)
+    });
 
     required(path.delivery.deliveryMethod, {
       message: () => this.translationService.translate(TranslationKeys.Checkout.ChooseDelivery),
@@ -105,6 +111,7 @@ export class CheckoutComponent implements OnInit {
                 city: address.city ?? '',
                 state: address.state ?? '',
                 zipCode: address.zipCode ?? '',
+                countryCode: address.countryCode ?? '',
               },
             }));
           }

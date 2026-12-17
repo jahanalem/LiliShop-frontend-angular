@@ -184,6 +184,52 @@ describe('durable checkout browser identity',()=>{
     expect(JSON.parse(localStorage.getItem(storage)!).checkoutId).toBe('new');
   });
 
+  it('sends and retains a canonical delivery country for the original checkout request', async () => {
+    const shipToAddress = { ...input.shipToAddress, countryCode: ' de ' };
+    service.prepareCheckout({ ...input, shipToAddress }).subscribe();
+    await tick();
+
+    const start = http.expectOne(r => r.url.endsWith('/checkout'));
+    expect(start.request.body.shipToAddress.countryCode).toBe('DE');
+    const saved = JSON.parse(localStorage.getItem(storage)!);
+    expect(JSON.parse(saved.fingerprint).shipToAddress.countryCode).toBe('DE');
+    start.flush({id: 'saved', state: 'Ready'});
+
+    const canonicalAddress = { ...shipToAddress, countryCode: 'DE' };
+    service.prepareCheckout({ ...input, shipToAddress: canonicalAddress }).subscribe();
+    await tick();
+    http.expectOne(r => r.url.endsWith('/checkout/saved/resume')).flush({id: 'saved', state: 'Ready'});
+  });
+
+  it('keeps the original request when retrying a countryless checkout saved by an older client', async () => {
+    localStorage.setItem(storage, JSON.stringify(unresolved));
+    const shipToAddress = { ...input.shipToAddress, countryCode: null };
+    service.prepareCheckout({ ...input, shipToAddress }).subscribe();
+    await tick();
+
+    const retry = http.expectOne(r => r.url.endsWith('/checkout'));
+    expect(retry.request.body.requestKey).toBe(unresolved.requestKey);
+    expect(retry.request.body.shipToAddress).toEqual(input.shipToAddress);
+    expect(JSON.parse(localStorage.getItem(storage)!).fingerprint).toBe(unresolved.fingerprint);
+    retry.flush({id: 'saved', state: 'Ready'});
+  });
+
+  it('blocks a country-only edit to an already accepted checkout', async () => {
+    const original = { ...input, shipToAddress: { ...input.shipToAddress, countryCode: 'DE' } };
+    localStorage.setItem(storage, JSON.stringify({
+      ...unresolved, fingerprint: JSON.stringify(original), checkoutId: 'original'
+    }));
+    const error = vi.fn();
+    const shipToAddress = { ...original.shipToAddress, countryCode: 'AT' };
+    service.prepareCheckout({ ...original, shipToAddress }).subscribe({error});
+    await tick();
+
+    const requests = http.match(r => r.url.includes('/checkout'));
+    requests.forEach(request => request.flush({id: 'original', state: 'Ready'}));
+    expect(requests).toHaveLength(0);
+    expect(error).toHaveBeenCalledWith({error: {code: 'checkout_input_changed'}});
+  });
+
   it('still blocks a real address change for an accepted checkout', async () => {
     localStorage.setItem(storage, JSON.stringify({...unresolved, checkoutId: 'original'}));
     const error = vi.fn();

@@ -193,6 +193,18 @@ describe('A1 currency regression: real consuming views', () => {
     expect(text(fixture)).not.toContain('€');
   });
 
+  it.each([undefined, 'AT'])('shows the saved delivery country when present (%s)', async countryCode => {
+    const shipToAddress = { ...savedOrder.shipToAddress, countryCode };
+    await setup('de', 'eur', [{ ...savedOrder, shipToAddress }]);
+    const fixture = await render(OrderDetailedComponent);
+    const addressLines = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.shipping-address li'),
+      line => line.textContent?.trim()
+    );
+
+    expect(addressLines).toEqual(['Test Buyer', 'Test 1', '10115 Berlin (Berlin)', ...(countryCode ? [countryCode] : [])]);
+  });
+
   for (const currency of [undefined, null, '', 'EURO', 'ZZZ']) {
     it(`shows unavailable historical money for ${String(currency)} without substituting shop currency`, async () => {
       await setup('en', 'eur', [{ ...savedOrder, currency }]);

@@ -5,4 +5,5 @@ export interface IAddress {
   city     : string;
   state    : string;
   zipCode  : string;
+  countryCode?: string | null;
 }

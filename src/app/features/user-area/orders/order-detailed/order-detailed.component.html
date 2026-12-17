@@ -41,6 +41,9 @@
           <li>{{orderDetails.shipToAddress.firstName}} {{orderDetails.shipToAddress.lastName}}</li>
           <li>{{orderDetails.shipToAddress.street}}</li>
           <li>{{orderDetails.shipToAddress.zipCode}} {{orderDetails.shipToAddress.city}} ({{orderDetails.shipToAddress.state}})</li>
+          @if (orderDetails.shipToAddress.countryCode; as countryCode) {
+            <li>{{ countryCode }}</li>
+          }
         </ul>
       </mat-card-content>
     </mat-card>
