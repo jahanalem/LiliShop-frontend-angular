@@ -1,5 +1,6 @@
 import { IAddress } from './address';
 export interface CheckoutInput {
+  shippingQuote?: ShippingQuoteView;
   basketId: string;
   deliveryMethodId: number;
   shipToAddress: IAddress;
@@ -11,7 +12,17 @@ export interface ShippingQuoteInput {
   basketId: string;
   lines: CheckoutInput['lines'];
 }
+export interface ShippingQuoteLine {
+  productId: number;
+  variantId: number;
+  quantity: number;
+  unitPriceMinor: number;
+}
+
 export interface ShippingQuoteView {
+  requestKey: string;
+  deliveryMethodId: number;
+  lines: ShippingQuoteLine[];
   id: string;
   service: string;
   ruleVersion: string;
@@ -21,7 +32,12 @@ export interface ShippingQuoteView {
   total: number;
   expiresAt: string;
 }
+export type DeliveryPlan =
+  | { kind: 'legacy' | 'quoted' }
+  | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
+
 export interface CheckoutView {
+  shippingQuoteId?: string;
   id: string; attemptId: string; state: 'Preparing'|'Ready'|'Verifying'|'PaymentVerified'|'ReviewRequired'|'Expired'|'Cancelled';
   orderId: number|null; expiresAt: string; subtotal: number; shipping: number; total: number; currency: string;
   reviewReason: string|null;

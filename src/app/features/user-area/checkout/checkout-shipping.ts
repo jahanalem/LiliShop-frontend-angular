@@ -1,0 +1,187 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { BehaviorSubject, catchError, combineLatest, concat, map, Observable, of, ReplaySubject, startWith, switchMap, timer } from 'rxjs';
+import { BasketService } from 'src/app/core/services/basket.service';
+import { CheckoutService } from 'src/app/core/services/checkout.service';
+import { IAddress } from 'src/app/shared/models/address';
+import { IBasket } from 'src/app/shared/models/basket';
+import { CheckoutInput, CheckoutView, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView } from 'src/app/shared/models/checkout';
+import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
+
+type QuoteState =
+  | { kind: 'loading' | 'unavailable' | 'expired' }
+  | { kind: 'ready'; quote: ShippingQuoteView };
+
+const loading: QuoteState = { kind: 'loading' };
+const unavailable: QuoteState = { kind: 'unavailable' };
+const expired: QuoteState = { kind: 'expired' };
+
+function destination(address: IAddress) {
+  return {
+    firstName: address.firstName.trim(), lastName: address.lastName.trim(), street: address.street.trim(),
+    city: address.city.trim(), state: address.state.trim(), zipCode: address.zipCode.trim(),
+    countryCode: normalizeDeliveryCountryCode(address.countryCode),
+  };
+}
+
+function cartLines(basket: IBasket) {
+  return basket.items.map(item => ({
+    productId: item.id, productVariantId: item.productVariantId ?? undefined, quantity: item.quantity,
+  })).sort((a, b) => a.productId - b.productId || (a.productVariantId ?? 0) - (b.productVariantId ?? 0));
+}
+
+// Implicit and explicit selections can resolve to one variant. Match every unit once.
+function matchesLines(quote: ShippingQuoteView, input: CheckoutInput['lines']): boolean {
+  if (!Array.isArray(quote.lines) || !quote.lines.length) return false;
+  const quantities = new Map<number, number>();
+  for (const line of input) {
+    const matches = quote.lines.filter(l => l.productId === line.productId &&
+      (line.productVariantId == null || l.variantId === line.productVariantId));
+    if (matches.length !== 1) return false;
+    const variant = matches[0].variantId;
+    quantities.set(variant, (quantities.get(variant) ?? 0) + line.quantity);
+  }
+  return quantities.size === quote.lines.length && quote.lines.every(l =>
+    Number.isSafeInteger(l.variantId) && l.variantId > 0 && Number.isSafeInteger(l.quantity) && l.quantity > 0 &&
+    quantities.get(l.variantId) === l.quantity && Number.isSafeInteger(l.unitPriceMinor) && l.unitPriceMinor >= 0)
+    && quote.lines.reduce((sum, l) => sum + l.quantity * l.unitPriceMinor, 0) === Math.round(quote.subtotal * 100);
+}
+
+// One instance per checkout page. The basket's persisted legacy tariff is never a quoted price.
+@Injectable()
+export class CheckoutShipping {
+  private readonly checkout = inject(CheckoutService);
+  private readonly baskets = inject(BasketService);
+  private readonly basket = toSignal(this.baskets.basket$, { equal: () => false });
+  private readonly reload = new BehaviorSubject<void>(undefined);
+  private readonly restored = new ReplaySubject<CheckoutView | null>(1);
+  readonly restoredStatus$ = this.restored.asObservable();
+  private readonly refresh = new BehaviorSubject<void>(undefined);
+  private readonly selected = signal<ShippingQuoteView | null>(null);
+  private readonly plan = signal<DeliveryPlan | { kind: 'loading' | 'unavailable' }>({ kind: 'loading' });
+  readonly address = signal<IAddress | null>(null);
+  readonly visited = signal(false);
+  readonly cancellableId = signal<string | null>(null);
+  readonly mode = computed(() => this.plan().kind);
+  readonly legacy = computed(() => this.mode() === 'legacy');
+  readonly saved = computed(() => {
+    const plan = this.plan();
+    return plan.kind === 'saved' ? plan : null;
+  });
+
+  constructor() {
+    this.reload.pipe(
+      switchMap(() => this.checkout.deliveryPlan().pipe(
+        catchError(() => of({ kind: 'unavailable' } as const)),
+        startWith({ kind: 'loading' } as const),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe(plan => {
+      this.plan.set(plan);
+      // Delivery and Payment share one owner-scoped lookup, including after cancellation.
+      if (plan.kind === 'saved') this.restored.next(plan.view);
+      if (plan.kind === 'legacy' || plan.kind === 'quoted') this.restored.next(null);
+    });
+  }
+
+  private readonly request = computed(() => {
+    if (!this.visited() || this.mode() !== 'quoted') return null;
+    const basket = this.basket();
+    const address = this.address();
+    if (!basket?.id || !basket.items.length || !address) return null;
+    const shipToAddress = destination(address);
+    if (shipToAddress.countryCode !== 'DE' || Object.values(shipToAddress).some(value => !value)) return null;
+
+    const input: ShippingQuoteInput = {
+      shipToAddress, service: 'standard', basketId: basket.id, lines: cartLines(basket),
+    };
+    return { input, revision: JSON.stringify([input, basket.items.map(item => item.price)]) };
+  }, { equal: (a, b) => a?.revision === b?.revision });
+
+  private readonly result = toSignal(combineLatest([toObservable(this.request), this.refresh]).pipe(
+    switchMap(([request]) => request
+      ? this.checkout.getShippingQuote(request.input).pipe(
+          switchMap(quote => this.showUntilExpiry(quote, request.input)),
+          catchError(() => of(unavailable)),
+          startWith(loading),
+          map(state => ({ request, state })),
+        )
+      : of(null)),
+  ));
+
+  readonly state = computed(() => {
+    const request = this.request();
+    const result = this.result();
+    if (!request) return this.mode() === 'loading' ? loading : unavailable;
+    return result?.request === request ? result.state : loading;
+  });
+
+  readonly offer = computed(() => {
+    const state = this.state();
+    return state.kind === 'ready' ? state.quote : null;
+  });
+  readonly amounts = computed(() => this.saved()?.view ?? this.offer());
+  readonly input = computed<CheckoutInput | null>(() => {
+    const saved = this.saved();
+    if (saved) {
+      const basket = this.basket();
+      const address = this.address();
+      const quote = saved.input.shippingQuote;
+      if (quote && !matchesLines(quote, saved.input.lines)) return null;
+      return basket && address && this.matches(saved.input, basket, address) ? saved.input : null;
+    }
+
+    const quote = this.offer();
+    const input = this.request()?.input;
+    return quote && this.selected() === quote && input ? {
+      basketId: input.basketId, lines: input.lines, shipToAddress: input.shipToAddress,
+      deliveryMethodId: quote.deliveryMethodId, shippingQuote: quote,
+    } : null;
+  });
+
+  // Match again after asynchronous checkout and confirmation requests, including in-place cart edits.
+  isCurrent(input: CheckoutInput, address: IAddress): boolean {
+    const current = this.input();
+    const basket = this.baskets.getCurrentBasketValue();
+    return !!current && !!basket && this.matches(input, basket, address)
+      && current.deliveryMethodId === input.deliveryMethodId
+      && current.shippingQuote?.id === input.shippingQuote?.id;
+  }
+
+  private matches(input: CheckoutInput, basket: IBasket, address: IAddress): boolean {
+    return input.basketId === basket.id && JSON.stringify(destination(input.shipToAddress)) === JSON.stringify(destination(address))
+      && JSON.stringify(input.lines) === JSON.stringify(cartLines(basket));
+  }
+
+  accept(): void {
+    const quote = this.offer();
+    if (quote && Date.parse(quote.expiresAt) > Date.now()) this.selected.set(quote);
+  }
+
+  remember(input: CheckoutInput, view: CheckoutView): void {
+    this.plan.set({ kind: 'saved', input, view });
+  }
+
+  reloadPlan(): void {
+    this.selected.set(null);
+    this.reload.next();
+  }
+
+  checkAgain(): void {
+    // A selected offer could have started a purchase whose response never arrived.
+    if (this.mode() === 'quoted' && !this.selected()) this.refresh.next();
+    else this.reloadPlan();
+  }
+
+  private showUntilExpiry(quote: ShippingQuoteView, input: ShippingQuoteInput): Observable<QuoteState> {
+    const remaining = Date.parse(quote.expiresAt) - Date.now();
+    const money = [quote.shipping, quote.subtotal, quote.total];
+    if (!quote.id || !quote.requestKey || !quote.ruleVersion || !(quote.deliveryMethodId > 0) ||
+        quote.currency !== 'eur' || quote.service !== input.service || !Number.isFinite(remaining) ||
+        !money.every(value => value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value) ||
+        Math.round(quote.subtotal * 100) + Math.round(quote.shipping * 100) !== Math.round(quote.total * 100) ||
+        !matchesLines(quote, input.lines)) return of(unavailable);
+    if (remaining <= 0) return of(expired);
+    return concat(of<QuoteState>({ kind: 'ready', quote }), timer(remaining).pipe(map(() => expired)));
+  }
+}

@@ -20,6 +20,8 @@ export const operationsFallback: Record<string,string> = {
 
   AuditIntro:'Recorded control changes and recovery requests, including global worker changes. This is not a complete payment timeline.',
 
+  AcceptedShipping:'Accepted shipping quote', Destination:'Destination country', Service:'Service', RateRevision:'Rate revision', QuoteAcceptedAt:'Accepted at',
+
   GlobalScope:'All authorised records', FilterScope:'Matching current filters', Snapshot:'Snapshot', Refresh:'Refresh', Updated:'Last updated', UTC:'All times UTC',
 
   Search:'Search by identifier', SearchHint:'Use a checkout, attempt, processing, order or invoice ID where applicable. Inbox search accepts receipt or event IDs.',

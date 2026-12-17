@@ -1,4 +1,4 @@
-import { Component, input, signal } from '@angular/core';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -16,19 +16,10 @@ import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service
 import { ErrorService } from 'src/app/core/services/utility-services/error.service';
 import { IBasket } from 'src/app/shared/models/basket';
 import { ShippingQuoteView } from 'src/app/shared/models/checkout';
-import { CheckoutAddress, CheckoutComponent, CheckoutForm } from '../checkout.component';
+import { ThemeService } from 'src/app/core/services/theme.service';
+import { CheckoutAddress, CheckoutComponent } from '../checkout.component';
 import { CheckoutPaymentComponent } from '../checkout-payment/checkout-payment.component';
-import { CheckoutReviewComponent } from '../checkout-review/checkout-review.component';
 
-@Component({ selector: 'app-checkout-payment', template: '' })
-class PaymentStub {
-  readonly checkoutForm = input.required<CheckoutForm>();
-}
-
-@Component({ selector: 'app-checkout-review', template: '' })
-class ReviewStub {
-  readonly appStepper = input.required<MatStepper>();
-}
 
 describe('Shipping quote on the checkout Delivery step', () => {
   const text = TranslationKeys.Checkout.ShippingQuote;
@@ -43,6 +34,11 @@ describe('Shipping quote on the checkout Delivery step', () => {
     ],
   };
   const ready: ShippingQuoteView = {
+    requestKey: 'server-issued', deliveryMethodId: 7,
+    lines: [
+      { productId: 1, variantId: 11, quantity: 2, unitPriceMinor: 2450 },
+      { productId: 2, variantId: 22, quantity: 1, unitPriceMinor: 3500 },
+    ],
     id: 'synthetic-quote', service: 'standard', ruleVersion: 'synthetic-rule', currency: 'eur',
     subtotal: 84, shipping: 6.25, total: 90.25, expiresAt: '2026-10-23T06:10:00.000Z',
   };
@@ -52,6 +48,11 @@ describe('Shipping quote on the checkout Delivery step', () => {
   let stepper: MatStepper;
   let host: HTMLElement;
   const setShippingPrice = vi.fn();
+  const confirmCardPayment = vi.fn();
+  const checkout = {
+    id: 'saved', shippingQuoteId: ready.id, state: 'Ready', orderId: 1, currency: 'eur',
+    subtotal: 84, shipping: 6.25, total: 90.25, expiresAt: '2026-10-23T06:20:00.000Z',
+  };
   const handleError = vi.fn();
   const quoteUrl = (request: { url: string }) => request.url.endsWith('/checkout/shipping-quotes');
 
@@ -61,7 +62,9 @@ describe('Shipping quote on the checkout Delivery step', () => {
     fixture.detectChanges();
   }
 
-  function openDelivery(): void {
+  function openDelivery(quoted = true): void {
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: quoted });
+    synchronize();
     stepper.selectedIndex = 1;
     synchronize();
   }
@@ -71,9 +74,17 @@ describe('Shipping quote on the checkout Delivery step', () => {
   const review = () => host.querySelector<HTMLButtonElement>('app-checkout-delivery button[cdkStepperNext]')!;
   const request = () => http.expectOne(quoteUrl);
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    localStorage.clear();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-23T06:00:00.000Z'));
+    confirmCardPayment.mockReset().mockResolvedValue({ paymentIntent: { status: 'succeeded' } });
+    vi.stubGlobal('Stripe', function () {
+      return {
+        confirmCardPayment,
+        elements: () => ({ create: () => ({ mount: vi.fn(), on: vi.fn(), update: vi.fn(), destroy: vi.fn() }) }),
+      };
+    });
     setShippingPrice.mockClear();
     handleError.mockClear();
     basket = new BehaviorSubject(initialBasket);
@@ -81,7 +92,11 @@ describe('Shipping quote on the checkout Delivery step', () => {
       imports: [CheckoutComponent],
       providers: [
         provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting(), provideRouter([]),
-        { provide: AccountService, useValue: { isLoggedIn: () => true, getUserAddress: () => of(address) } },
+        { provide: AccountService, useValue: {
+          currentUser$: of({ id: 1, email: 'buyer@example.test', token: 'test', emailConfirmed: true }),
+          isLoggedIn: () => true, getUserAddress: () => of(address), getCurrentUser: () => of({}),
+        } },
+        { provide: ThemeService, useValue: { theme: signal('light') } },
         { provide: BasketService, useValue: {
           basket$: basket, basketTotal$: of({ shipping: 8.5, subtotal: 345, total: 353.5 }),
           getCurrentBasketValue: () => basket.value, setShippingPrice,
@@ -91,27 +106,47 @@ describe('Shipping quote on the checkout Delivery step', () => {
         { provide: NotificationService, useValue: {} },
         { provide: ErrorService, useValue: { handleError } },
       ],
-    }).overrideComponent(CheckoutComponent, {
-      remove: { imports: [CheckoutPaymentComponent, CheckoutReviewComponent] },
-      add: { imports: [PaymentStub, ReviewStub] },
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(CheckoutComponent);
     synchronize();
-    http.expectOne(r => r.url.endsWith('/orders/deliveryMethods')).flush([
-      { id: 1, shortName: 'Existing option', deliveryTime: 'Test', description: 'Test', price: 8.5 },
-    ]);
+    http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({ canStart: true });
+    http.expectOne(r => r.url.endsWith('/checkout/payment-configuration')).flush({ publishableKey: 'pk_test_deployment' });
+    await vi.advanceTimersByTimeAsync(0);
     host = fixture.nativeElement as HTMLElement;
     stepper = fixture.debugElement.query(By.directive(MatStepper)).componentInstance;
   });
 
   afterEach(() => {
     fixture.destroy();
-    http.verify();
+    vi.unstubAllGlobals();
+    localStorage.clear();
     vi.useRealTimers();
+    http.verify();
   });
 
-  it('requests server terms only on Delivery and leaves the existing price and Review action intact', () => {
+  it('shows only legacy options when the server explicitly selects legacy checkout', () => {
+    openDelivery(false);
+    http.expectOne(r => r.url.endsWith('/orders/deliveryMethods')).flush([
+      { id: 1, shortName: 'Existing option', deliveryTime: 'Test', description: 'Test', price: 8.5 },
+    ]);
+    synchronize();
+    expect(host.querySelector('app-checkout-shipping-quote')).toBeNull();
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('$8.50');
+    expect(review().disabled).toBe(false);
+    http.expectNone(quoteUrl);
+  });
+
+  it('blocks new checkout on a failed mode lookup', () => {
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).error(new ProgressEvent('offline'));
+    stepper.selectedIndex = 1;
+    synchronize();
+    expect(status()).toBe(text.Unavailable);
+    expect(review().disabled).toBe(true);
+    expect(host.textContent).not.toContain('8.50');
+  });
+
+  it('requires acceptance and shows the same quote throughout Delivery, Review and Payment', () => {
     http.expectNone(quoteUrl);
     openDelivery();
     const pending = request();
@@ -126,26 +161,41 @@ describe('Shipping quote on the checkout Delivery step', () => {
       ],
     });
     expect(status()).toBe(text.Loading);
-    expect(review().disabled).toBe(false);
+    expect(review().disabled).toBe(true);
     pending.flush(ready);
     synchronize();
 
     expect(status()).toContain('€6.25');
-    expect(host.querySelector('app-checkout-shipping-quote')?.textContent).toContain(text.CheckoutPrice);
-    expect(host.querySelector('app-order-totals')?.textContent).toContain('$8.50');
+    expect(host.querySelector('mat-radio-group')).toBeNull();
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('€90.25');
+    expect(host.textContent).not.toContain('8.50');
+    expect(review().disabled).toBe(true);
+    checkAgain().click();
+    synchronize();
+    expect(review().disabled).toBe(false);
     expect(setShippingPrice).not.toHaveBeenCalled();
     review().click();
     synchronize();
     expect(stepper.selectedIndex).toBe(2);
-    expect(host.querySelector('app-checkout-shipping-quote')).toBeNull();
+    expect(host.querySelector('app-basket-summary')?.textContent).toContain('€24.50');
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('€6.25');
+    stepper.next();
+    synchronize();
+    expect(stepper.selectedIndex).toBe(3);
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('€90.25');
+    expect(fixture.componentInstance.shipping.input()?.deliveryMethodId).toBe(7);
+    vi.advanceTimersByTime(600000);
+    synchronize();
+    expect(fixture.componentInstance.shipping.input()).toBeNull();
+    expect(host.querySelector('app-order-totals')?.textContent).not.toContain('90.25');
   });
 
-  it('replaces unavailable with a fresh preview and keeps the global error handler quiet', () => {
+  it('requires a fresh quote after an unavailable response and keeps the global error handler quiet', () => {
     openDelivery();
     request().flush({ code: 'shipping_quotes_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
     synchronize();
     expect(status()).toBe(text.Unavailable);
-    expect(review().disabled).toBe(false);
+    expect(review().disabled).toBe(true);
     expect(handleError).not.toHaveBeenCalled();
     checkAgain().click();
     synchronize();
@@ -153,6 +203,19 @@ describe('Shipping quote on the checkout Delivery step', () => {
     request().flush({ ...ready, shipping: 0, total: ready.subtotal });
     synchronize();
     expect(status()).toBe(text.Free);
+  });
+
+  it.each(['quantity', 'price', 'additional', 'precision'])('blocks inconsistent quoted %s before Review', change => {
+    openDelivery();
+    const lines = ready.lines.map(line => ({ ...line }));
+    if (change === 'quantity') lines[0].quantity++;
+    if (change === 'price') lines[0].unitPriceMinor++;
+    if (change === 'additional') lines.push({ ...lines[1], productId: 3, variantId: 33 });
+    request().flush({ ...ready, lines, shipping: change === 'precision' ? 6.251 : ready.shipping });
+    synchronize();
+    expect(status()).toBe(text.Unavailable);
+    expect(review().disabled).toBe(true);
+    expect(host.querySelector('app-order-totals')?.textContent).not.toContain('8.50');
   });
 
   it('expires the displayed offer at the deadline and asks the server again on refresh', () => {
@@ -163,7 +226,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     vi.advanceTimersByTime(1000);
     synchronize();
     expect(status()).toBe(text.Expired);
-    expect(review().disabled).toBe(false);
+    expect(review().disabled).toBe(true);
     checkAgain().click();
     synchronize();
     request().flush(ready);
@@ -186,23 +249,181 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(second.cancelled).toBe(true);
     const third = request();
     expect(third.request.body.lines[1].quantity).toBe(2);
-    third.flush(ready);
+    const updated = { ...ready, lines: [ready.lines[0], { ...ready.lines[1], quantity: 2 }], subtotal: 119, total: 125.25 };
+    third.flush(updated);
     synchronize();
     expect(status()).toContain('6.25');
 
     basket.next({ ...changed, items: [{ ...changed.items[0], price: 89 }, changed.items[1]] });
     synchronize();
     expect(status()).toBe(text.Loading);
-    request().flush({ ...ready, shipping: 4.5 });
+    request().flush({ ...updated, shipping: 4.5, total: 123.5 });
     synchronize();
     expect(status()).toContain('€4.50');
   });
 
-  it.each(['', 'AT'])('leaves legacy delivery usable with country %j', countryCode => {
+  function acceptAndReview(): CheckoutPaymentComponent {
+    openDelivery();
+    request().flush(ready);
+    synchronize();
+    checkAgain().click();
+    synchronize();
+    return openPayment();
+  }
+
+  function openPayment(): CheckoutPaymentComponent {
+    review().click();
+    synchronize();
+    host.querySelector<HTMLButtonElement>('app-checkout-review button[mat-raised-button]')!.click();
+    synchronize();
+    expect(stepper.selectedIndex).toBe(3);
+    const payment = fixture.debugElement.query(By.directive(CheckoutPaymentComponent)).componentInstance as CheckoutPaymentComponent;
+    fixture.componentInstance.checkoutModel.update(model => ({ ...model, payment: { nameOnCard: 'Test' } }));
+    payment.cardNumberValid.set(true);
+    payment.cardExpiryValid.set(true);
+    payment.cardCvcValid.set(true);
+    synchronize();
+    return payment;
+  }
+
+  it.each(['start', 'confirmation', 'address', 'match'])('checks the accepted terms before card confirmation (%s)', async caseName => {
+    const payment = acceptAndReview();
+    const submitted = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+    expect(start.request.body.purchase.requestKey).toBe(ready.requestKey);
+    expect(start.request.body.purchase.deliveryMethodId).toBe(7);
+    expect(start.request.body.quote).toEqual({
+      id: ready.id, service: ready.service, ruleVersion: ready.ruleVersion, currency: 'eur', subtotal: 84, shipping: 6.25, total: 90.25,
+    });
+    expect(start.request.body.purchase.lines[0]).toEqual({ productId: 1, productVariantId: 11, quantity: 2 });
+    expect(localStorage.getItem('lilishop.checkout.v1:1')).toContain(ready.requestKey);
+    start.flush(caseName === 'start' ? { ...checkout, shipping: 8.5, total: 92.5 } : checkout);
+    await vi.advanceTimersByTimeAsync(0);
+    if (caseName !== 'start') {
+      const confirmation = http.expectOne(r => r.url.endsWith('/saved/confirmation'));
+      if (caseName === 'address') {
+        fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, street: 'Musterstraße 14' } }));
+        synchronize();
+      }
+      confirmation.flush({
+        checkout: caseName === 'confirmation' ? { ...checkout, shippingQuoteId: 'other-quote' } : checkout,
+        clientSecret: 'synthetic-only',
+      });
+    }
+    await submitted;
+    if (caseName === 'match') {
+      expect(confirmCardPayment).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      http.expectOne(r => r.url.endsWith('/checkout/saved')).flush({ ...checkout, state: 'Verifying' });
+      fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, street: 'Musterstraße 14' } }));
+      stepper.selectedIndex = 1;
+      synchronize();
+      expect(host.querySelector('app-checkout-shipping-quote button')).toBeNull();
+    } else {
+      expect(confirmCardPayment).not.toHaveBeenCalled();
+      expect(payment.isActivatedSubmitButton()).toBe(true);
+    }
+    expect(localStorage.getItem('lilishop.checkout.v1:1')).not.toContain('synthetic-only');
+  });
+
+  it('requires a new review after the server explicitly rejects a stale legacy page at cutover', async () => {
+    openDelivery(false);
+    http.expectOne(r => r.url.endsWith('/orders/deliveryMethods')).flush([
+      { id: 1, shortName: 'Existing option', deliveryTime: 'Test', description: 'Test', price: 8.5 },
+    ]);
+    synchronize();
+    const payment = openPayment();
+    const submission = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout')).flush({ code: 'shipping_quote_required' },
+      { status: 409, statusText: 'Conflict' });
+    await submission;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(localStorage.getItem('lilishop.checkout.v1:1')).toBeNull();
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
+    synchronize();
+    request().flush(ready);
+    synchronize();
+    expect(review().disabled).toBe(true);
+    expect(payment.isActivatedSubmitButton()).toBe(true);
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
+  it('restores a legacy checkout and stops polling after cancellation from Delivery', async () => {
+    openDelivery();
+    const pending = request();
+    const old = {
+      basketId: initialBasket.id, deliveryMethodId: 1, shipToAddress: { ...address, street: 'Other Straße 2' },
+      lines: pending.request.body.lines,
+    };
+    localStorage.setItem('lilishop.checkout.v1:1', JSON.stringify({
+      requestKey: 'existing', fingerprint: JSON.stringify(old), checkoutId: 'legacy',
+    }));
+    fixture.componentInstance.shipping.reloadPlan();
+    synchronize();
+    expect(pending.cancelled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const legacy = { ...checkout, shippingQuoteId: undefined, id: 'legacy', shipping: 8.5, total: 92.5 };
+    const getSaved = () => http.expectOne(r => r.url.endsWith('/checkout/legacy'));
+    getSaved().flush(legacy);
+    synchronize();
+    expect(status()).toContain('€8.50');
+    expect(review().disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    getSaved().flush(legacy);
+    checkAgain().click();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/legacy/cancel')).flush({ ...legacy, state: 'Cancelled' });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
+    synchronize();
+    request().flush(ready);
+    synchronize();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(status()).toContain('€6.25');
+    expect(localStorage.getItem('lilishop.checkout.v1:1')).toBeNull();
+    const payment = fixture.debugElement.query(By.directive(CheckoutPaymentComponent)).componentInstance;
+    expect(payment.checkout()).toBeNull();
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
+  it('resolves a lost start after expiry before requesting another price', async () => {
+    const payment = acceptAndReview();
+    const submission = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+    start.error(new ProgressEvent('offline'));
+    await submission;
+    vi.advanceTimersByTime(600001);
+    synchronize();
+    expect(payment.isActivatedSubmitButton()).toBe(true);
+    await payment.resumeSavedCheckout();
+    await vi.advanceTimersByTimeAsync(0);
+    const lookup = http.expectOne(r => r.url.endsWith('/checkout/quoted/resolve'));
+    expect(lookup.request.body).toEqual(start.request.body);
+    lookup.flush({ found: true, checkout });
+    synchronize();
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne(r => r.url.endsWith('/checkout/saved')).flush(checkout);
+    expect(payment.checkout()?.id).toBe(checkout.id);
+    expect(fixture.componentInstance.shipping.input()?.shippingQuote?.id).toBe(ready.id);
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('€90.25');
+    const retry = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/saved/resume')).flush(checkout);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout: { ...checkout, state: 'Verifying' } });
+    await retry;
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+    http.expectNone(quoteUrl);
+  });
+
+  it.each(['', 'AT'])('blocks quoted delivery for unsupported or missing country %j', countryCode => {
     fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, countryCode } }));
     openDelivery();
     expect(status()).toBe(text.Unavailable);
     http.expectNone(quoteUrl);
-    expect(review().disabled).toBe(false);
+    expect(review().disabled).toBe(true);
   });
 });

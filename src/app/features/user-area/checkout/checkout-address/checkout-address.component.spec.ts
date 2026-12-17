@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { IAddress } from 'src/app/shared/models/address';
 import { AccountService } from 'src/app/core/services/account.service';
 import { CheckoutAddressComponent } from './checkout-address.component';
+import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { CheckoutComponent, CheckoutData } from '../checkout.component';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service';
@@ -106,7 +107,8 @@ describe('Checkout delivery country', () => {
             providers: [
                 provideRouter([]),
                 { provide: AccountService, useValue: { getUserAddress: () => of(address), updateAddress } },
-                { provide: BasketService, useValue: { basketTotal$: of(null), getCurrentBasketValue: () => null } },
+                { provide: BasketService, useValue: { basket$: of(null), basketTotal$: of(null), getCurrentBasketValue: () => null } },
+                { provide: CheckoutService, useValue: { deliveryPlan: () => of({ kind: 'legacy' }) } },
                 { provide: ShopCurrencyService, useValue: { currency: signal('eur') } },
                 { provide: CdkStepper, useValue: { next: vi.fn(), previous: vi.fn() } }
             ]

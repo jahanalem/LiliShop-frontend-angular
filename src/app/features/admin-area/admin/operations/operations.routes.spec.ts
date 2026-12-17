@@ -72,6 +72,21 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
     const request=http.expectOne(r=>r.url.endsWith('/operations/mail'));expect(request.request.params.get('search')).toBe('invoice-42');expect(request.request.params.get('mailState')).toBe('UnknownDelivery');request.flush(page);
     http.expectNone(r=>r.method!=='GET');
   });
+  it('shows accepted shipping terms without any write action', async () => {
+    configure();
+    const h = await RouterTestingHarness.create('/admin/operations/checkouts/' + id);
+    http.expectOne(r => r.url.endsWith('/checkouts/' + id)).flush({
+      checkout: row, money: null, shippingQuote: {
+        countryCode: 'DE', service: 'standard', shipping: 6.25, currency: 'eur', ruleVersion: 'test-rate-v2', acceptedAt: now,
+      },
+    });
+    h.detectChanges();
+    const content = h.routeNativeElement?.textContent;
+    for (const value of ['Accepted shipping quote', 'DE', 'standard', '6.25', 'test-rate-v2', 'Accepted at']) {
+      expect(content).toContain(value);
+    }
+    http.expectNone(r => r.method !== 'GET');
+  });
   it('shows missing attempts honestly and keeps provider minor units distinct',async()=>{
     configure();const h=await RouterTestingHarness.create('/admin/operations/checkouts/'+id);
     http.expectOne(r=>r.url.endsWith('/checkouts/'+id)).flush({checkout:row,money:null,paymentIntentId:null,verifiedEventId:null});h.detectChanges();

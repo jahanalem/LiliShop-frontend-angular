@@ -1,7 +1,7 @@
 import { BasketService } from './basket.service';
 import { AccountService } from './account.service';
 import {
-  CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, ShippingQuoteInput, ShippingQuoteView,
+  CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView,
 } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
@@ -62,6 +62,39 @@ export class CheckoutService {
     return this.http.post<ShippingQuoteView>(`${this.baseUrl}checkout/shipping-quotes`, input, this.checkoutOptions());
   }
 
+  // A saved purchase takes precedence over today's rollout and prices, including after a lost response.
+  deliveryPlan(): Observable<DeliveryPlan> {
+    return from(this.storageKey()).pipe(switchMap(key => {
+      const saved = this.read(key);
+      if (!saved) return this.shippingMode();
+      const input: CheckoutInput = JSON.parse(saved.fingerprint);
+      const lookup = saved.checkoutId
+        ? this.http.get<CheckoutView>(`${this.baseUrl}checkout/${saved.checkoutId}`, this.checkoutOptions())
+        : this.resolve(saved).pipe(
+            map(result => {
+              if (result.found === false && !result.checkout) return null;
+              if (!result.found || !result.checkout?.id) throw new Error('Checkout lookup unavailable');
+              return result.checkout;
+            }));
+      return lookup.pipe(switchMap(view => {
+        this.requireCurrent(key, saved);
+        if (!view) return this.shippingMode();
+        this.saveResponse(key, saved, view);
+        if (view.state === 'Cancelled') return this.shippingMode();
+        if (view.state === 'PaymentVerified') void this.finishVerified(view.id).catch(() => { });
+        return of<DeliveryPlan>({ kind: 'saved', input, view });
+      }));
+    }));
+  }
+
+  private shippingMode(): Observable<DeliveryPlan> {
+    return this.http.get<{requiresQuote: boolean}>(`${this.baseUrl}checkout/shipping-mode`, this.checkoutOptions()).pipe(
+      map(result => {
+        if (typeof result?.requiresQuote !== 'boolean') throw new Error('Shipping mode unavailable');
+        return { kind: result.requiresQuote ? 'quoted' : 'legacy' } as DeliveryPlan;
+      }));
+  }
+
   availability(): Observable<{ canStart: boolean }> {
     return this.http.get<{ canStart: boolean }>(`${this.baseUrl}checkout/availability`, this.checkoutOptions());
   }
@@ -84,6 +117,7 @@ export class CheckoutService {
       productId: line.productId, productVariantId: line.productVariantId ?? undefined, quantity: line.quantity
     })).sort((x, y) => x.productId - y.productId || (x.productVariantId ?? 0) - (y.productVariantId ?? 0));
     return {
+      ...(input.shippingQuote ? { shippingQuote: input.shippingQuote } : {}),
       basketId: input.basketId.trim(), deliveryMethodId: input.deliveryMethodId,
       shipToAddress: {
         firstName: a.firstName.trim(), lastName: a.lastName.trim(), street: a.street.trim(),
@@ -104,14 +138,15 @@ export class CheckoutService {
         return this.resolveBeforeChange(key, saved, normalized);
       }
 
-      return this.startOrResume(key, saved ?? {requestKey: crypto.randomUUID(), fingerprint, checkoutId: null}, normalized);
+      return this.startOrResume(key, saved ?? {
+        requestKey: input.shippingQuote?.requestKey ?? crypto.randomUUID(), fingerprint, checkoutId: null
+      }, normalized);
     }));
   }
 
   private resolveBeforeChange(key: string, saved: SavedCheckout, input: CheckoutInput): Observable<CheckoutView> {
     // Look up a lost start response without preparing the old basket or creating an intent.
-    return this.http.post<{found: boolean; checkout?: CheckoutView | null}>(`${this.baseUrl}checkout/resolve`,
-      {...JSON.parse(saved.fingerprint), requestKey: saved.requestKey}, this.checkoutOptions()).pipe(
+    return this.resolve(saved).pipe(
       switchMap(result => from(this.storageKey()).pipe(map(ownerKey => {
         if (ownerKey !== key || this.requireCurrent(key, saved).checkoutId) throw new Error('Checkout changed during lookup');
         if (result?.found === false && result.checkout == null) {
@@ -121,7 +156,7 @@ export class CheckoutService {
         const view = result?.checkout;
         if (result?.found !== true || !view?.id) throw new Error('Checkout lookup unavailable');
         this.saveResponse(key, saved, view);
-        if (view.state === 'Cancelled') return crypto.randomUUID();
+        if (view.state === 'Cancelled') return input.shippingQuote?.requestKey ?? crypto.randomUUID();
         throw { error: { code: 'checkout_input_changed' }, savedCheckout: view };
       }))),
       catchError(error => {
@@ -129,6 +164,9 @@ export class CheckoutService {
         throw { error: { code: 'checkout_lookup_unavailable' } };
       }),
       switchMap(requestKey => {
+        if (input.shippingQuote && requestKey !== input.shippingQuote.requestKey) {
+          throw { error: { code: 'checkout_outcome_uncertain' } };
+        }
         const replacement = {requestKey, fingerprint: JSON.stringify(input), checkoutId: null};
         return this.startOrResume(key, replacement, input).pipe(tap({error: error => {
           // The original start may have committed between lookup and submit.
@@ -142,13 +180,44 @@ export class CheckoutService {
     );
   }
 
+  private request(input: CheckoutInput, requestKey: string) {
+    const { shippingQuote, ...purchase } = input;
+    if (!shippingQuote) return { url: `${this.baseUrl}checkout`, body: { ...purchase, requestKey } };
+    if (shippingQuote.requestKey !== requestKey || shippingQuote.deliveryMethodId !== purchase.deliveryMethodId) {
+      throw { error: { code: 'checkout_input_changed' } };
+    }
+    const { id, service, ruleVersion, currency, subtotal, shipping, total } = shippingQuote;
+    return {
+      url: `${this.baseUrl}checkout/quoted`,
+      body: { purchase: { ...purchase, requestKey }, quote: { id, service, ruleVersion, currency, subtotal, shipping, total } },
+    };
+  }
+
+  private resolve(saved: SavedCheckout) {
+    const request = this.request(JSON.parse(saved.fingerprint), saved.requestKey);
+    return this.http.post<{found: boolean; checkout?: CheckoutView | null}>(
+      `${request.url}/resolve`, request.body, this.checkoutOptions());
+  }
+
   private startOrResume(key: string, identity: SavedCheckout, input: CheckoutInput): Observable<CheckoutView> {
+    const request = this.request(input, identity.requestKey);
     // Persist before the first HTTP request. An absent response never means the server did nothing.
     if (!identity.checkoutId) localStorage.setItem(key, JSON.stringify(identity));
     const result = identity.checkoutId
       ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${identity.checkoutId}/resume`, {}, this.checkoutOptions())
-      : this.http.post<CheckoutView>(`${this.baseUrl}checkout`, { ...input, requestKey: identity.requestKey }, this.checkoutOptions());
-    return result.pipe(tap(view => this.saveResponse(key, identity, view)));
+      : this.http.post<CheckoutView>(request.url, request.body, this.checkoutOptions());
+    return result.pipe(tap({
+      next: view => this.saveResponse(key, identity, view),
+      error: error => {
+        // Only a definitive rejection before the first claim can retire this exact draft.
+        const rejected = input.shippingQuote
+          ? [409, 410].includes(error.status) && ['shipping_quote_expired', 'shipping_quote_outdated'].includes(error.error?.code)
+          : error.status === 409 && error.error?.code === 'shipping_quote_required';
+        if (rejected && !identity.checkoutId && localStorage.getItem(key) === JSON.stringify(identity)) {
+          localStorage.removeItem(key);
+        }
+      }
+    }));
   }
 
   // Another tab can replace the saved purchase while this request is in flight.
@@ -160,8 +229,19 @@ export class CheckoutService {
     return current;
   }
 
+  private checkTerms(saved: SavedCheckout, view: CheckoutView): void {
+    const input: CheckoutInput = JSON.parse(saved.fingerprint);
+    const quote = input.shippingQuote;
+    if (quote?.id !== (view.shippingQuoteId ?? undefined) || (quote &&
+        (quote.subtotal !== view.subtotal || quote.shipping !== view.shipping ||
+         quote.total !== view.total || quote.currency !== view.currency))) {
+      throw { error: { code: 'shipping_terms_mismatch' }, savedCheckout: view };
+    }
+  }
+
   private saveResponse(key: string, saved: SavedCheckout, view: CheckoutView): void {
     const current = this.requireCurrent(key, saved);
+    this.checkTerms(saved, view);
     if (current.checkoutId && current.checkoutId !== view.id) throw { error: { code: 'checkout_input_changed' } };
     if (view.state === 'Cancelled') localStorage.removeItem(key);
     else if (!current.checkoutId) localStorage.setItem(key, JSON.stringify({ ...current, checkoutId: view.id }));
@@ -206,9 +286,7 @@ export class CheckoutService {
       const saved = this.read(key);
       if (expectedId && saved?.checkoutId !== expectedId) throw { error: { code: 'checkout_input_changed' } };
       if (!saved) return of(null);
-      const result = saved.checkoutId ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${saved.checkoutId}/resume`, {}, this.checkoutOptions())
-        : this.http.post<CheckoutView>(`${this.baseUrl}checkout`, { ...JSON.parse(saved.fingerprint), requestKey: saved.requestKey }, this.checkoutOptions());
-      return result.pipe(tap(view => this.saveResponse(key, saved, view)));
+      return this.startOrResume(key, saved, JSON.parse(saved.fingerprint));
     }));
   }
   confirmation(id: string): Observable<CheckoutConfirmation> {
@@ -219,6 +297,7 @@ export class CheckoutService {
         if (current?.checkoutId !== id || response.checkout.id !== id) {
           throw { error: { code: 'checkout_input_changed' } };
         }
+        this.checkTerms(current, response.checkout);
         return response;
       })
     );

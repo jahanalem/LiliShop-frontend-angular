@@ -1,10 +1,11 @@
+import { CheckoutShipping } from '../checkout-shipping';
 import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service';
 import { BasketSummaryComponent } from 'src/app/shared/components/basket-summary/basket-summary.component';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { IDialogData } from './../../../../shared/models/dialog-data.interface';
 import { CdkStepper, CdkStepperModule } from '@angular/cdk/stepper';
-import { ChangeDetectionStrategy, Component, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Subject, take, takeUntil } from 'rxjs';
 import { AccountService } from 'src/app/core/services/account.service';
@@ -31,6 +32,17 @@ export class CheckoutReviewComponent implements OnInit, OnDestroy {
 
   appStepper = input.required<CdkStepper>();
   basket     = signal<IBasket | null>(null);
+  readonly shipping = inject(CheckoutShipping, { optional: true });
+  readonly reviewItems = computed(() => {
+    const items = this.basket()?.items ?? [];
+    const quote = this.shipping?.input()?.shippingQuote;
+    if (!quote) return this.shipping && !this.shipping.legacy() && !this.shipping.input() ? [] : items;
+    return items.flatMap(item => {
+      const line = quote.lines.find(l => l.productId === item.id &&
+        (item.productVariantId == null || item.productVariantId === l.variantId));
+      return line ? [{ ...item, price: line.unitPriceMinor / 100 }] : [];
+    });
+  });
 
   private destroy$ = new Subject<void>();
 
@@ -56,7 +68,7 @@ export class CheckoutReviewComponent implements OnInit, OnDestroy {
     this.accountService.getCurrentUser().subscribe(() => {
       this.accountService.currentUser$.pipe(take(1)).subscribe((user: IUser | null) => {
         if (user?.emailConfirmed) {
-          this.appStepper()?.next();
+          if (!this.shipping || this.shipping.legacy() || this.shipping.input()) this.appStepper()?.next();
         } else {
           const dialogData: IDialogData = {
             content: this.translationService.translate(TranslationKeys.Checkout.EmailConfirmContent),

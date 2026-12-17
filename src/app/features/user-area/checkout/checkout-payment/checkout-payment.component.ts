@@ -6,7 +6,8 @@ import { Stripe, StripeCardCvcElement, StripeCardExpiryElement, StripeCardNumber
 import { AfterViewInit, ChangeDetectionStrategy, Component, computed, DOCUMENT, effect, ElementRef, inject, Injector, input, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { lastValueFrom, Subscription, timer, exhaustMap, take, filter, timeout, switchMap, map, of, tap } from 'rxjs';
-import { CheckoutView } from 'src/app/shared/models/checkout';
+import { CheckoutInput, CheckoutView } from 'src/app/shared/models/checkout';
+import { CheckoutShipping } from '../checkout-shipping';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { getStripeInstance } from 'src/app/core/helpers/stripe-utils';
@@ -61,14 +62,32 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   private destroyed = false;
 
   ngOnInit(): void {
-    this.retained = this.checkoutService.retainedStatus().subscribe({
-      next: view => { if (view) { this.acceptStatus(view); if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id); } },
+    const shipping = this.shipping;
+    if (shipping) {
+      // Delivery must honor the same in-flight and verification locks as the Payment step.
+      effect(() => shipping.cancellableId.set(!this.loading() && this.canCancel() ? this.checkout()?.id ?? null : null),
+        { injector: this.injector });
+    }
+    const status = shipping?.restoredStatus$ ?? this.checkoutService.retainedStatus();
+    this.retained = status.subscribe({
+      next: view => {
+        if (view) {
+          this.acceptStatus(view);
+          if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id);
+        } else if (this.checkout() && !this.paymentBlocked()) {
+          this.polling?.unsubscribe();
+          this.checkout.set(null);
+          this.statusMessage.set('');
+        }
+      },
       error: () => this.statusMessage.set('Your saved payment status is unavailable. Please retry; your checkout identity is retained.')
     });
   }
 
   private basketService = inject(BasketService);
   private checkoutService = inject(CheckoutService);
+  private readonly shipping = inject(CheckoutShipping, { optional: true });
+  private readonly termsMismatch = signal(false);
   public notificationService = inject(NotificationService);
   private router = inject(Router);
   private themeService = inject(ThemeService);
@@ -220,26 +239,39 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       this.loading.set(false); return;
     }
     try {
-      const deliveryMethodId = this.checkoutForm().delivery.deliveryMethod().value();
-      if (deliveryMethodId == null) {
-        throw new Error('Delivery method required');
+      const selected = this.shipping?.input();
+      const address = this.checkoutForm().address().value();
+      const deliveryMethodId = selected?.deliveryMethodId ?? this.checkoutForm().delivery.deliveryMethod().value();
+      if (deliveryMethodId == null) throw new Error('Delivery method required');
+      if (this.shipping && !this.shipping.legacy() && (!selected || !this.shipping.isCurrent(selected, address))) {
+        this.statusMessage.set('Review the current shipping quote before submitting.');
+        return;
       }
 
-      const prepared = await lastValueFrom(this.checkoutService.prepareCheckout({
+      const input: CheckoutInput = selected ?? {
         basketId: basket.id,
         deliveryMethodId,
-        shipToAddress: this.checkoutForm().address().value(),
+        shipToAddress: address,
         lines: basket.items.map(item => ({
           productId: item.id,
           productVariantId: item.productVariantId ?? undefined,
           quantity: item.quantity
         }))
-      }));
+      };
+      const prepared = await lastValueFrom(this.checkoutService.prepareCheckout(input));
 
       // Polling can observe a protected state before an earlier request returns.
       if (this.destroyed || this.submissionBlocked()) return;
       this.differentCheckoutId = undefined;
       this.acceptStatus(prepared);
+      if (selected && this.shipping) {
+        const current = this.shipping.isCurrent(selected, this.checkoutForm().address().value());
+        this.shipping.remember(selected, prepared);
+        if (!current) {
+          this.statusMessage.set('Your saved checkout changed. Review the saved purchase before paying.');
+          return;
+        }
+      }
 
       if (prepared.state !== 'Ready') {
         if (prepared.state === 'Preparing' || prepared.state === 'Verifying')
@@ -254,6 +286,11 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
       if (confirmation.checkout.state !== 'Ready' || !confirmation.clientSecret || this.submissionBlocked()) {
         if (confirmation.checkout.state === 'Verifying') this.pollStatus(prepared.id);
+        return;
+      }
+
+      if (selected && !this.shipping?.isCurrent(selected, this.checkoutForm().address().value())) {
+        this.statusMessage.set('Your saved checkout changed. Review the saved purchase before paying.');
         return;
       }
 
@@ -278,7 +315,22 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     } catch (error: any) {
       if (this.destroyed || this.submissionBlocked()) return;
       const code = error?.error?.code;
+      if (code === 'shipping_terms_mismatch') {
+        this.termsMismatch.set(true);
+        this.polling?.unsubscribe();
+        if (error.savedCheckout) this.checkout.set(error.savedCheckout);
+        this.statusMessage.set('The saved shipping terms differ. Contact support before paying.');
+        return;
+      }
+      if (['shipping_quote_expired', 'shipping_quote_outdated', 'shipping_quote_required',
+           'shipping_quotes_unavailable', 'shipping_quote_consumed', 'quoted_checkout_unavailable'].includes(code)) {
+        this.lookupFailed.set(true);
+        this.shipping?.reloadPlan();
+        this.statusMessage.set('Return to Delivery and review the current shipping quote.');
+        return;
+      }
       if (code === 'checkout_input_changed') {
+        this.shipping?.reloadPlan();
         const saved: CheckoutView | undefined = error.savedCheckout;
         if (saved && this.acceptStatus(saved) && ['Preparing', 'Ready', 'Verifying'].includes(saved.state)) {
           this.pollStatus(saved.id);
@@ -340,6 +392,11 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.loading.set(true);
     try {
       const current = this.checkout();
+      if (!current && this.shipping && !this.shipping.legacy()) {
+        // Resolve an uncertain quoted start using its saved terms, even after offer expiry.
+        this.shipping.reloadPlan();
+        return;
+      }
       // While paused or checking, recovery may read status but must never replay a start.
       const readOnly = this.paymentBlocked() || this.paymentFieldsDisabled();
       const view = await lastValueFrom(readOnly
@@ -357,7 +414,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     finally { this.loading.set(false); }
   }
   private paymentBlocked(): boolean {
-    return this.confirmationPending() || ['Verifying', 'ReviewRequired', 'PaymentVerified'].includes(this.checkout()?.state ?? '');
+    return this.termsMismatch() || this.confirmationPending() || ['Verifying', 'ReviewRequired', 'PaymentVerified'].includes(this.checkout()?.state ?? '');
   }
 
   private submissionBlocked(): boolean {
@@ -374,7 +431,10 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     try {
       const view = await lastValueFrom(this.checkoutService.cancelSavedCheckout(this.checkout()?.id));
       if (view && !this.destroyed && this.acceptStatus(view)) {
-        if (view.state === 'Cancelled') this.checkout.set(null);
+        if (view.state === 'Cancelled') {
+          this.checkout.set(null);
+          this.shipping?.reloadPlan();
+        }
         if (view.state === 'Verifying') this.pollStatus(view.id);
       }
     } catch { this.statusMessage.set('The saved checkout could not be cancelled. Resume it to establish its status first.'); }
@@ -399,6 +459,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
   isActivatedSubmitButton(): boolean {
     return (
+      (!!this.shipping && !this.shipping.legacy() && !this.shipping.input()) ||
       this.paymentFieldsDisabled() || this.loading() || this.submissionBlocked() ||
       this.checkoutForm().payment().invalid() ||
       !this.cardNumberValid() ||

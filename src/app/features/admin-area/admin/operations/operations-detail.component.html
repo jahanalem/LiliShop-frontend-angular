@@ -16,6 +16,19 @@
 
       <section class="panel"><h2>{{ 'Payment' | opsText }}</h2><dl class="facts"><dt>{{ 'Attempt' | opsText }}</dt><dd><app-ops-id [value]="d.checkout.attemptId" /></dd><dt>{{ 'ProviderAmount' | opsText }}</dt><dd><bdi>{{ minor(d.checkout.amountMinor,d.checkout.currency) }}</bdi></dd><dt>{{ 'Verification' | opsText }}</dt><dd>{{ (d.checkout.verifiedAt?'verified':d.checkout.attemptId?'unverified':'missing') | opsText }}</dd><dt>{{ 'VerifiedAt' | opsText }}</dt><dd>{{ time(d.checkout.verifiedAt) }} UTC</dd><dt>{{ 'Mode' | opsText }}</dt><dd>{{ (d.checkout.liveMode===null?'Unavailable':d.checkout.liveMode?'live':'test') | opsText }}</dd><dt>PaymentIntent</dt><dd><app-ops-id [value]="d.paymentIntentId" /></dd><dt>{{ 'Event' | opsText }}</dt><dd><app-ops-id [value]="d.verifiedEventId" /></dd></dl></section></div>}
 
+    @if (checkout()?.shippingQuote; as quote) {
+      <section class="panel">
+        <h2>{{ 'AcceptedShipping' | opsText }}</h2>
+        <dl class="facts">
+          <dt>{{ 'Destination' | opsText }}</dt><dd>{{ quote.countryCode }}</dd>
+          <dt>{{ 'Service' | opsText }}</dt><dd>{{ quote.service }}</dd>
+          <dt>{{ 'Shipping' | opsText }}</dt><dd><bdi>{{ money(quote.shipping, quote.currency) }}</bdi></dd>
+          <dt>{{ 'RateRevision' | opsText }}</dt><dd>{{ quote.ruleVersion }}</dd>
+          <dt>{{ 'QuoteAcceptedAt' | opsText }}</dt><dd>{{ time(quote.acceptedAt) }} UTC</dd>
+        </dl>
+      </section>
+    }
+
     @if(receipt();as d){<div class="details-grid"><section class="panel"><h2>{{ 'inbox' | opsText }} #{{ d.receipt.id }}</h2><dl class="facts"><dt>{{ 'Event' | opsText }}</dt><dd><app-ops-id [value]="d.receipt.eventId" /></dd><dt>{{ 'EventType' | opsText }}</dt><dd>{{ d.receipt.eventType }}</dd><dt>{{ 'State' | opsText }}</dt><dd><app-ops-badge [value]="d.receipt.state" /></dd><dt>{{ 'Timing' | opsText }}</dt><dd>{{ d.receipt.timing | opsText }}</dd><dt>{{ 'Attempts' | opsText }}</dt><dd>{{ d.receipt.deliveryAttempts }}</dd><dt>{{ 'Version' | opsText }}</dt><dd><bdi>{{ d.receipt.apiVersion }}</bdi></dd><dt>{{ 'Mode' | opsText }}</dt><dd>{{ (d.receipt.liveMode?'live':'test') | opsText }}</dd><dt>{{ 'Reason' | opsText }}</dt><dd class="reason">{{ d.receipt.reason??t('NotRecorded') }}</dd></dl></section>
 
       <section class="panel"><h2>{{ (d.association==='Unresolved'?'UnresolvedAssociation':d.association) | opsText }}</h2><p class="muted">{{ 'AssociationHelp' | opsText }}</p><dl class="facts"><dt>{{ 'ReceiptProof' | opsText }}</dt><dd>{{ (d.verificationRecorded?'Yes':'No') | opsText }}</dd><dt>{{ 'ProviderAmount' | opsText }}</dt><dd><bdi>{{ minor(d.amountMinor,d.currency) }}</bdi></dd><dt>{{ 'Received' | opsText }}</dt><dd>{{ time(d.receipt.receivedAt) }} UTC</dd><dt>{{ 'NextAttempt' | opsText }}</dt><dd>{{ time(d.receipt.nextAttemptAt) }} UTC</dd><dt>{{ 'CompletedAt' | opsText }}</dt><dd>{{ time(d.receipt.completedAt) }} UTC</dd></dl>@if(d.attemptId){<app-ops-id [value]="d.attemptId" />}</section></div>}

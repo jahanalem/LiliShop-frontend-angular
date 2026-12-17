@@ -2,17 +2,17 @@
   <div class="checkout-container">
     <div class="checkout-content">
       <div class="checkout-stepper">
-        <mat-stepper [linear]="true" labelPosition="bottom" #appStepper>
+        <mat-stepper [linear]="true" labelPosition="bottom" #appStepper
+          (selectionChange)="shipping.visited.set($event.selectedIndex > 0)">
           <mat-step [completed]="checkoutForm.address().valid()" [label]="TranslationKeys.Checkout.StepAddress | translate">
             <ng-template matStepLabel><span class="checkout-step-label">{{ TranslationKeys.Checkout.StepAddress | translate }}</span></ng-template>
             <app-checkout-address [checkoutForm]="checkoutForm"></app-checkout-address>
           </mat-step>
 
-          <mat-step [completed]="checkoutForm.delivery().valid()" [label]="TranslationKeys.Checkout.StepDelivery | translate">
+          <mat-step [completed]="shipping.legacy() ? checkoutForm.delivery().valid() : !!shipping.input()" [label]="TranslationKeys.Checkout.StepDelivery | translate">
             <ng-template matStepLabel><span class="checkout-step-label">{{ TranslationKeys.Checkout.StepDelivery | translate }}</span></ng-template>
             <app-checkout-delivery
               [checkoutForm]="checkoutForm"
-              [showShippingQuote]="appStepper.selectedIndex === 1"
               (deliveryMethodSelected)="onDeliveryMethodSelected($event)">
             </app-checkout-delivery>
           </mat-step>
@@ -27,16 +27,23 @@
             <app-checkout-payment [checkoutForm]="checkoutForm"></app-checkout-payment>
           </mat-step>
         </mat-stepper>
+        @if (appStepper.selectedIndex > 1 && !shipping.legacy() && !shipping.input()) {
+          <p role="status">{{ TranslationKeys.Checkout.ShippingQuote.ReviewAgain | translate }}</p>
+          <button mat-stroked-button type="button" (click)="appStepper.selectedIndex = 1">
+            {{ TranslationKeys.Checkout.BackToDelivery | translate }}
+          </button>
+        }
       </div>
 
       <div class="checkout-summary">
         <mat-card>
-          @if (basketTotals(); as basketTotals) {
-            <app-order-totals [currency]="shopCurrency.currency()"
-              [shippingPrice]="basketTotals.shipping"
-              [subtotal]="basketTotals.subtotal"
-              [total]="basketTotals.total">
-            </app-order-totals>
+          @if (shipping.amounts(); as amounts) {
+            <app-order-totals [currency]="amounts.currency" [shippingPrice]="amounts.shipping"
+              [subtotal]="amounts.subtotal" [total]="amounts.total" />
+          } @else if (basketTotals(); as totals) {
+            <app-order-totals [currency]="shopCurrency.currency()" [subtotal]="totals.subtotal"
+              [shippingPrice]="shipping.legacy() ? totals.shipping : null"
+              [total]="shipping.legacy() ? totals.total : null" />
           }
         </mat-card>
       </div>

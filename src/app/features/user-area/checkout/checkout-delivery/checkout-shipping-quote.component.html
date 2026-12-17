@@ -1,30 +1,39 @@
 <section class="shipping-quote" aria-labelledby="shipping-quote-title">
-  <h4 id="shipping-quote-title">{{ text.Title | translate }}</h4>
-  @let current = state();
-  <p role="status">
-    @switch (current.kind) {
-      @case ('loading') {
-        {{ text.Loading | translate }}
+  @if (shipping.saved(); as saved) {
+    <h4 id="shipping-quote-title">{{ text.Saved | translate }}</h4>
+    <p role="status"><bdi>{{ saved.view.shipping | money:saved.view.currency }}</bdi></p>
+    @if (!shipping.input()) {
+      <p>{{ text.DifferentPurchase | translate }}</p>
+      @if (shipping.cancellableId() === saved.view.id) {
+        <button mat-stroked-button type="button" [disabled]="cancelling()" (click)="cancelSaved(saved.view.id)">
+          {{ text.CancelSaved | translate }}
+        </button>
       }
-      @case ('unavailable') {
-        {{ text.Unavailable | translate }}
-      }
-      @case ('expired') {
-        {{ text.Expired | translate }}
-      }
-      @case ('ready') {
-        @if (current.quote.shipping === 0) {
-          {{ text.Free | translate }}
-        } @else {
-          <bdi>{{ current.quote.shipping | money:current.quote.currency }}</bdi>
+      @if (cancelFailed()) { <p role="alert">{{ text.Unavailable | translate }}</p> }
+    }
+  } @else {
+    <h4 id="shipping-quote-title">{{ text.Title | translate }}</h4>
+    @let current = shipping.state();
+    <p role="status">
+      @switch (current.kind) {
+        @case ('loading') { {{ text.Loading | translate }} }
+        @case ('unavailable') { {{ text.Unavailable | translate }} }
+        @case ('expired') { {{ text.Expired | translate }} }
+        @case ('ready') {
+          @if (current.quote.shipping === 0) {
+            {{ text.Free | translate }}
+          } @else {
+            <bdi>{{ current.quote.shipping | money:current.quote.currency }}</bdi>
+          }
         }
       }
+    </p>
+    @if (current.kind === 'ready') {
+      <button mat-flat-button type="button" [disabled]="!!shipping.input()" (click)="shipping.accept()">
+        {{ (shipping.input() ? text.Accepted : text.Accept) | translate }}
+      </button>
+    } @else if (current.kind !== 'loading') {
+      <button mat-stroked-button type="button" (click)="shipping.checkAgain()">{{ text.Refresh | translate }}</button>
     }
-  </p>
-  <p>{{ text.CheckoutPrice | translate }}</p>
-  @if (canRequest()) {
-    <button mat-stroked-button type="button" [disabled]="current.kind === 'loading'" (click)="refreshQuote()">
-      {{ text.Refresh | translate }}
-    </button>
   }
 </section>
