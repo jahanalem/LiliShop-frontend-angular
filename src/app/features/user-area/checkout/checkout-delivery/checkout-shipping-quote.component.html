@@ -1,0 +1,30 @@
+<section class="shipping-quote" aria-labelledby="shipping-quote-title">
+  <h4 id="shipping-quote-title">{{ text.Title | translate }}</h4>
+  @let current = state();
+  <p role="status">
+    @switch (current.kind) {
+      @case ('loading') {
+        {{ text.Loading | translate }}
+      }
+      @case ('unavailable') {
+        {{ text.Unavailable | translate }}
+      }
+      @case ('expired') {
+        {{ text.Expired | translate }}
+      }
+      @case ('ready') {
+        @if (current.quote.shipping === 0) {
+          {{ text.Free | translate }}
+        } @else {
+          <bdi>{{ current.quote.shipping | money:current.quote.currency }}</bdi>
+        }
+      }
+    }
+  </p>
+  <p>{{ text.CheckoutPrice | translate }}</p>
+  @if (canRequest()) {
+    <button mat-stroked-button type="button" [disabled]="current.kind === 'loading'" (click)="refreshQuote()">
+      {{ text.Refresh | translate }}
+    </button>
+  }
+</section>

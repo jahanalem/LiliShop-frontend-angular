@@ -1,6 +1,8 @@
 import { BasketService } from './basket.service';
 import { AccountService } from './account.service';
-import { CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration } from 'src/app/shared/models/checkout';
+import {
+  CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, ShippingQuoteInput, ShippingQuoteView,
+} from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
 import { catchError, map, Observable, of, from, firstValueFrom, switchMap, take, tap } from 'rxjs';
@@ -54,6 +56,10 @@ export class CheckoutService {
   // Checkout views own recovery and show a single message without the raw HTTP URL.
   private checkoutOptions() {
     return { context: new HttpContext().set(HANDLE_ERROR_LOCALLY, true) };
+  }
+
+  getShippingQuote(input: ShippingQuoteInput): Observable<ShippingQuoteView> {
+    return this.http.post<ShippingQuoteView>(`${this.baseUrl}checkout/shipping-quotes`, input, this.checkoutOptions());
   }
 
   availability(): Observable<{ canStart: boolean }> {

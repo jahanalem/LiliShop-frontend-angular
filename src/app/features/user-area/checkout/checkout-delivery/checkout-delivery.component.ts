@@ -13,6 +13,7 @@ import { MatRadioModule } from '@angular/material/radio';
 import { CommonModule } from '@angular/common';
 import { CdkStepperModule } from '@angular/cdk/stepper';
 import { type CheckoutForm } from '../checkout.component';
+import { CheckoutShippingQuoteComponent } from './checkout-shipping-quote.component';
 import { TranslatePipe } from 'src/app/core/i18n/translate.pipe';
 import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 
@@ -22,13 +23,15 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
   styleUrls: ['./checkout-delivery.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
-  imports: [MoneyPipe, TranslatePipe, MatRadioModule,  CommonModule, MatButtonModule, MatIconModule, CdkStepperModule]
+  imports: [MoneyPipe, TranslatePipe, MatRadioModule, CommonModule, MatButtonModule, MatIconModule, CdkStepperModule,
+    CheckoutShippingQuoteComponent]
 })
 export class CheckoutDeliveryComponent implements OnInit, OnDestroy {
   readonly shopCurrency = inject(ShopCurrencyService);
   protected readonly TranslationKeys = TranslationKeys;
 
   checkoutForm = input.required<CheckoutForm>();
+  showShippingQuote = input(false);
 
   // The parent owns the model, so selection bubbles up for it to write.
   readonly deliveryMethodSelected = output<IDeliveryMethod>();

@@ -11,6 +11,10 @@
   </mat-radio-group>
 </div>
 
+@if (showShippingQuote()) {
+  <app-checkout-shipping-quote [address]="checkoutForm().address().value()" />
+}
+
 <div class="action-buttons">
   <button mat-stroked-button color="primary" cdkStepperPrevious>
     <mat-icon>arrow_back</mat-icon> {{ TranslationKeys.Checkout.BackToAddress | translate }}

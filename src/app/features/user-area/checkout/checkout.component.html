@@ -12,6 +12,7 @@
             <ng-template matStepLabel><span class="checkout-step-label">{{ TranslationKeys.Checkout.StepDelivery | translate }}</span></ng-template>
             <app-checkout-delivery
               [checkoutForm]="checkoutForm"
+              [showShippingQuote]="appStepper.selectedIndex === 1"
               (deliveryMethodSelected)="onDeliveryMethodSelected($event)">
             </app-checkout-delivery>
           </mat-step>
