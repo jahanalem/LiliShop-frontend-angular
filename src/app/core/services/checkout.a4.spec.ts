@@ -87,6 +87,123 @@ describe('durable checkout browser identity',()=>{
     }
   );
 
+  const twoCoats: CheckoutInput = {...input, lines: [
+    {productId: 40, productVariantId: 41, quantity: 1},
+    {productId: 36, productVariantId: 37, quantity: 1}
+  ]};
+  const storage = 'lilishop.checkout.v1:1';
+  const unresolved = {requestKey: 'old-key', fingerprint: JSON.stringify(input), checkoutId: null};
+
+  it('resumes the same two lines despite field order, outer whitespace and legacy fingerprints', async () => {
+    const old = {lines: twoCoats.lines, shipToAddress: {...input.shipToAddress, city: ' Test '},
+      deliveryMethodId: 1, basketId: 'basket'};
+    localStorage.setItem(storage, JSON.stringify({...unresolved, fingerprint: JSON.stringify(old), checkoutId: 'saved'}));
+    service.prepareCheckout(twoCoats).subscribe();
+    await tick();
+    http.expectOne(r => r.url.endsWith('/checkout/saved/resume')).flush({id: 'saved', state: 'Ready'});
+    http.expectNone(r => r.url.endsWith('/checkout'));
+  });
+
+  it('submits the two current items after a rejected checkout left no server session', async () => {
+    service.prepareCheckout(input).subscribe({error: () => {}});
+    await tick();
+    const rejected = http.expectOne(r => r.url.endsWith('/checkout'));
+    rejected.flush({code: 'stock_unavailable'}, {status: 409, statusText: 'Conflict'});
+    const next = vi.fn();
+    service.prepareCheckout(twoCoats).subscribe({next});
+    await tick();
+    const resolve = http.expectOne(r => r.url.endsWith('/checkout/resolve'));
+    expect(resolve.request.body).toEqual(rejected.request.body);
+    resolve.flush({found: false});
+    await tick();
+    const fresh = http.expectOne(r => r.url.endsWith('/checkout'));
+    expect(fresh.request.body.requestKey).toBe(rejected.request.body.requestKey);
+    expect(fresh.request.body.lines).toEqual([...twoCoats.lines].reverse());
+    fresh.flush({id: 'new', state: 'Ready'});
+    expect(next).toHaveBeenCalledWith({id: 'new', state: 'Ready'});
+    expect(JSON.parse(localStorage.getItem(storage)!).checkoutId).toBe('new');
+  });
+
+  it.each(['Ready','Preparing','Verifying','ReviewRequired','PaymentVerified','Expired'])(
+    'recovers an accepted %s request without submitting or cancelling either basket', async state => {
+      localStorage.setItem(storage, JSON.stringify(unresolved));
+      const error = vi.fn();
+      service.prepareCheckout(twoCoats).subscribe({error});
+      await tick();
+      http.expectOne(r => r.url.endsWith('/checkout/resolve')).flush({found: true, checkout: {id: 'saved', state}});
+      await tick();
+      expect(error).toHaveBeenCalledWith(expect.objectContaining({error: {code: 'checkout_input_changed'}}));
+      expect(JSON.parse(localStorage.getItem(storage)!)).toEqual({...unresolved, checkoutId: 'saved'});
+      http.expectNone(r => r.url.includes('/checkout'));
+    }
+  );
+
+  it.each(['offline', 'empty', 'stale tab', 'owner changed'])(
+    'does not replace uncertain checkout data after a failed or stale lookup (%s)', async scenario => {
+      localStorage.setItem(storage, JSON.stringify(unresolved));
+      const error = vi.fn();
+      service.prepareCheckout(twoCoats).subscribe({error});
+      await tick();
+      const resolve = http.expectOne(r => r.url.endsWith('/checkout/resolve'));
+      if (scenario === 'stale tab') localStorage.setItem(storage, JSON.stringify({...unresolved, checkoutId: 'other'}));
+      if (scenario === 'owner changed') user.next({id: 2, email: 'other@example.test', token: 'synthetic'});
+      const previous = localStorage.getItem(storage);
+      if (scenario === 'offline') resolve.error(new ProgressEvent('offline'));
+      else resolve.flush(scenario === 'empty' ? {} : {found: false});
+      await tick(); await tick();
+      expect(error).toHaveBeenCalledOnce();
+      expect(localStorage.getItem(storage)).toBe(previous);
+      http.expectNone(r => r.url.includes('/checkout'));
+    }
+  );
+
+  it('keeps the original recoverable if its delayed start wins after an empty lookup', async () => {
+    localStorage.setItem(storage, JSON.stringify(unresolved));
+    const error = vi.fn();
+    service.prepareCheckout(twoCoats).subscribe({error});
+    await tick();
+    http.expectOne(r => r.url.endsWith('/checkout/resolve')).flush({found: false});
+    await tick();
+    const replacement = http.expectOne(r => r.url.endsWith('/checkout'));
+    expect(replacement.request.body.requestKey).toBe(unresolved.requestKey);
+    replacement.flush({code:'request_key_conflict'}, {status:409, statusText:'Conflict'});
+    expect(error).toHaveBeenCalledOnce();
+    expect(JSON.parse(localStorage.getItem(storage)!)).toEqual(unresolved);
+    http.expectNone(r => r.url.includes('/confirmation'));
+  });
+
+  it('starts fresh only after a confirmed cancellation of a lost request', async () => {
+    localStorage.setItem(storage, JSON.stringify(unresolved));
+    service.prepareCheckout(twoCoats).subscribe();
+    await tick();
+    http.expectOne(r => r.url.endsWith('/checkout/resolve')).flush({found:true, checkout:{id:'old',state:'Cancelled'}});
+    await tick();
+    const fresh = http.expectOne(r => r.url.endsWith('/checkout'));
+    expect(fresh.request.body.requestKey).not.toBe(unresolved.requestKey);
+    fresh.flush({id:'new',state:'Ready'});
+    expect(JSON.parse(localStorage.getItem(storage)!).checkoutId).toBe('new');
+  });
+
+  it('still blocks a real address change for an accepted checkout', async () => {
+    localStorage.setItem(storage, JSON.stringify({...unresolved, checkoutId: 'original'}));
+    const error = vi.fn();
+    service.prepareCheckout({...input, shipToAddress: {...input.shipToAddress, city: 'Another city'}}).subscribe({error});
+    await tick();
+    expect(error).toHaveBeenCalledWith({error: {code: 'checkout_input_changed'}});
+    http.expectNone(r => r.url.includes('/checkout'));
+  });
+
+  it('retires a server-confirmed cancellation on reload without replaying it', async () => {
+    localStorage.setItem(storage, JSON.stringify({...unresolved, checkoutId: 'original'}));
+    const next = vi.fn();
+    service.retainedStatus().subscribe(next);
+    await tick();
+    http.expectOne(r => r.url.endsWith('/checkout/original')).flush({id: 'original', state: 'Cancelled'});
+    expect(next).toHaveBeenCalledWith(null);
+    expect(localStorage.getItem(storage)).toBeNull();
+    http.expectNone(r => r.method === 'POST');
+  });
+
   it('rejects changed purchase identity before a network request',async()=>{
     service.prepareCheckout(input).subscribe();await tick();http.expectOne(r=>r.url.endsWith('/checkout')).flush({id:'saved',state:'Ready'});
     const failure=vi.fn();service.prepareCheckout({...input,deliveryMethodId:2}).subscribe({error:failure});await tick();expect(failure).toHaveBeenCalled();http.expectNone(r=>r.url.includes('/checkout'));

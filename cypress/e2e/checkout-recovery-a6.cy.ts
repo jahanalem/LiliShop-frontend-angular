@@ -8,6 +8,54 @@ describe('A6 real HTTP and SQL status/recovery', () => {
       return cy.wrap(data.fixture,{log:false});
     });
   }
+  it('shows disabled card fields for a paused two-item checkout and retries without submitting', () => {
+    const basket = { id: 'paused-basket', items: [
+      {id: 40, productVariantId: 41, productName: 'Raincoat', price: 4000, quantity: 1, pictureUrl: '/favicon.ico'},
+      {id: 36, productVariantId: 37, productName: 'Trench coat', price: 3600, quantity: 1, pictureUrl: '/favicon.ico'}
+    ]};
+    let writes = 0;
+    cy.intercept('GET', '**/api/basket?*', {body: basket});
+    cy.intercept('POST', '**/api/basket', req => req.reply({body: req.body}));
+    cy.intercept('GET', '**/api/account/address', {body: {
+      firstName: 'Test', lastName: 'Buyer', street: 'Test Street', city: 'Test City', state: 'Test State', zipCode: '10000'
+    }});
+    cy.intercept('GET', '**/api/orders/deliveryMethods', {body: [
+      {id: 1, shortName: 'Test', description: 'Delivery', deliveryTime: 'Test', price: 5}
+    ]});
+    cy.intercept('GET', '**/api/checkout/availability').as('availability');
+    cy.intercept('GET', '**/api/checkout/payment-configuration').as('paymentConfiguration');
+    cy.intercept('POST', '**/api/checkout**', req => { writes++; req.reply({statusCode: 503, body: {code: 'checkout_paused'}}); });
+    cy.task('a6Session', 'other', {log: false}).then((session: any) => {
+      cy.visit('/basket', {onBeforeLoad(win) {
+        win.localStorage.setItem('token', JSON.stringify(session.token));
+        win.localStorage.setItem('basket_id', JSON.stringify(basket.id));
+        win.localStorage.setItem('ls-lang', JSON.stringify({code: 'en', dir: 'ltr', source: 'user'}));
+      }});
+    });
+    cy.get('button[routerLink="/checkout"]').click();
+    cy.get('app-checkout-address button[cdkStepperNext]').should('be.enabled').click();
+    cy.get('app-checkout-delivery mat-radio-button').first().click();
+    cy.get('app-checkout-delivery button[cdkStepperNext]').should('be.enabled').click();
+    cy.get('app-checkout-review').should('contain.text', 'Raincoat').and('contain.text', 'Trench coat');
+    cy.get('app-checkout-review button[mat-raised-button]').click();
+    cy.wait('@availability').its('response.body').should('deep.equal', {canStart: false});
+    cy.contains('app-checkout-payment [role=status]', 'temporarily unavailable').should('be.visible');
+    cy.wait('@paymentConfiguration').its('response.statusCode').should('eq', 503);
+    cy.get('app-checkout-payment input').first().should('be.visible').and('be.disabled');
+    cy.contains('app-checkout-payment .stripe-field-label', 'Card number').should('be.visible');
+    cy.contains('app-checkout-payment .stripe-field-label', 'Expiry date').should('be.visible');
+    cy.contains('app-checkout-payment .stripe-field-label', 'CVC').should('be.visible');
+    cy.get('app-checkout-payment button[mat-raised-button]').should('be.disabled');
+    cy.contains('app-checkout-payment button', 'Check availability').click();
+    cy.wait('@availability').its('response.body').should('deep.equal', {canStart: false});
+    cy.wait('@paymentConfiguration').its('response.statusCode').should('eq', 503);
+    cy.get('app-checkout-payment').should('not.contain.text', 'Resume saved checkout');
+    cy.get('app-checkout-payment button[mat-raised-button]').should('be.disabled');
+    cy.get('body').should('not.contain.text', 'Http failure response');
+    cy.then(() => {
+      expect(writes).to.eq(0);
+    });
+  });
   it('opens direct checkout status and reloads without another payment request', () => {
     let writes=0;
     cy.intercept('POST','**/api/checkout**', req => {writes++;req.continue();});

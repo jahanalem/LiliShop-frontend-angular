@@ -3,9 +3,9 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCardModule } from '@angular/material/card';
 import { Stripe, StripeCardCvcElement, StripeCardExpiryElement, StripeCardNumberElement, StripeElementStyle } from '@stripe/stripe-js';
-import { AfterViewInit, ChangeDetectionStrategy, Component, DOCUMENT, effect, ElementRef, inject, Injector, input, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, computed, DOCUMENT, effect, ElementRef, inject, Injector, input, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
-import { lastValueFrom, Subscription, timer, exhaustMap, take, filter, timeout, switchMap, map, of } from 'rxjs';
+import { lastValueFrom, Subscription, timer, exhaustMap, take, filter, timeout, switchMap, map, of, tap } from 'rxjs';
 import { CheckoutView } from 'src/app/shared/models/checkout';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
@@ -35,9 +35,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   readonly cardCvcElement = viewChild.required<ElementRef>('cardCvc');
 
   stripe!: Stripe;
-  cardNumber!: StripeCardNumberElement;
-  cardExpiry!: StripeCardExpiryElement;
-  cardCvc!: StripeCardCvcElement;
+  cardNumber?: StripeCardNumberElement;
+  cardExpiry?: StripeCardExpiryElement;
+  cardCvc?: StripeCardCvcElement;
   cardErrors: any;
 
   cardHandler = this.onChange.bind(this);
@@ -49,11 +49,16 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   private readonly confirmationPending = signal(false);
   readonly checkout = signal<CheckoutView | null>(null);
   readonly statusMessage = signal('');
+  readonly availability = signal<'checking' | 'paused' | 'unavailable' | 'ready'>('checking');
+  readonly paymentForm = signal<'loading' | 'unavailable' | 'ready'>('loading');
+  readonly paymentFieldsDisabled = computed(() => this.availability() !== 'ready' || this.paymentForm() !== 'ready');
+  private differentCheckoutId?: string;
+  readonly lookupFailed = signal(false);
   private retained?: Subscription;
   private polling?: Subscription;
-  private stripeReady?: Subscription;
+  private availabilityRequest?: Subscription;
+  private paymentFormRequest?: Subscription;
   private destroyed = false;
-  private readonly paymentFormReady = signal(false);
 
   ngOnInit(): void {
     this.retained = this.checkoutService.retainedStatus().subscribe({
@@ -72,30 +77,65 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.stripeReady?.unsubscribe();
+    this.availabilityRequest?.unsubscribe();
+    this.paymentFormRequest?.unsubscribe();
     this.retained?.unsubscribe();
     this.polling?.unsubscribe();
-    try {
-      this.cardNumber?.destroy();
-      this.cardExpiry?.destroy();
-      this.cardCvc?.destroy();
-    } catch (error) {
-      console.error('Error during component cleanup:', error);
+    this.destroyCardElements();
+  }
+
+  private destroyCardElements(): void {
+    for (const element of [this.cardNumber, this.cardExpiry, this.cardCvc]) {
+      try {
+        element?.destroy();
+      } catch (error) {
+        console.error('Error during payment form cleanup:', error);
+      }
     }
+    this.cardNumber = undefined;
+    this.cardExpiry = undefined;
+    this.cardCvc = undefined;
   }
 
   ngAfterViewInit(): void {
-    // Use the public key selected by this backend, then wait for the consent-controlled script.
-    this.stripeReady = this.checkoutService.paymentConfiguration().pipe(
+    this.checkAvailability();
+  }
+
+  checkAvailability(): void {
+    if (this.destroyed || this.loading()) return;
+    if (!this.availabilityRequest || this.availabilityRequest.closed) {
+      this.availability.set('checking');
+      this.availabilityRequest = this.checkoutService.availability().pipe(
+        timeout({ first: 30000 }),
+        take(1)
+      ).subscribe({
+        next: result => this.availability.set(result?.canStart === true ? 'ready' : 'paused'),
+        error: () => this.availability.set('unavailable')
+      });
+    }
+    this.loadPaymentForm();
+  }
+
+  private loadPaymentForm(): void {
+    if (this.paymentForm() === 'ready' || (this.paymentFormRequest && !this.paymentFormRequest.closed)) return;
+
+    this.paymentForm.set('loading');
+    this.paymentFormRequest = this.checkoutService.paymentConfiguration().pipe(
       switchMap(config => {
         const key = config?.publishableKey;
         if (typeof key !== 'string' || !/^pk_test_[A-Za-z0-9]+$/.test(key)) throw new Error('Payment form configuration unavailable');
         return typeof window.Stripe === 'function' ? of(key)
           : timer(0, 100).pipe(filter(() => typeof window.Stripe === 'function'), take(1), map(() => key));
-      }), timeout({ first: 30000 })
+      }),
+      timeout({ first: 30000 }),
+      take(1),
+      tap(key => this.mountCardElements(key))
     ).subscribe({
-      next: key => this.mountCardElements(key),
-      error: () => this.statusMessage.set('Payment form is temporarily unavailable. Check payment cookie consent and try again. Your saved checkout is retained.')
+      next: () => this.paymentForm.set('ready'),
+      error: () => {
+        this.destroyCardElements();
+        this.paymentForm.set('unavailable');
+      }
     });
   }
 
@@ -103,32 +143,29 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     if (this.destroyed) return;
     this.stripe = getStripeInstance(publishableKey);
     const elements = this.stripe.elements();
-    const style = this.buildStripeElementStyle();
+    const options = { style: this.buildStripeElementStyle(), disabled: this.availability() !== 'ready' };
 
-    this.cardNumber = elements.create('cardNumber', { style });
+    this.cardNumber = elements.create('cardNumber', options);
     this.cardNumber.mount(this.cardNumberElement().nativeElement);
     this.cardNumber.on('change', this.cardHandler);
 
-    this.cardExpiry = elements.create('cardExpiry', { style });
+    this.cardExpiry = elements.create('cardExpiry', options);
     this.cardExpiry.mount(this.cardExpiryElement().nativeElement);
     this.cardExpiry.on('change', this.cardHandler);
 
-    this.cardCvc = elements.create('cardCvc', { style });
+    this.cardCvc = elements.create('cardCvc', options);
     this.cardCvc.mount(this.cardCvcElement().nativeElement);
     this.cardCvc.on('change', this.cardHandler);
 
-    // Stripe Elements render inside a cross-origin iframe and can't read our
-    // --ls-* CSS variables, so without an explicit color the card text keeps
-    // Stripe's default near-black ط£آ¢أ¢â€ڑآ¬أ¢â‚¬â€Œ invisible on the dark-mode surface. Push
-    // resolved theme colors in again whenever the theme is toggled.
+    // Stripe Elements have their own focus and disabled state inside the iframe.
+    // Send resolved theme colors and availability to the mounted fields.
     effect(() => {
       this.themeService.theme();
-      const nextStyle = this.buildStripeElementStyle();
-      this.cardNumber?.update({ style: nextStyle });
-      this.cardExpiry?.update({ style: nextStyle });
-      this.cardCvc?.update({ style: nextStyle });
+      const nextOptions = { style: this.buildStripeElementStyle(), disabled: this.paymentFieldsDisabled() };
+      this.cardNumber?.update(nextOptions);
+      this.cardExpiry?.update(nextOptions);
+      this.cardCvc?.update(nextOptions);
     }, { injector: this.injector });
-    this.paymentFormReady.set(true);
   }
 
   /**
@@ -170,11 +207,13 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   }
 
   async submitOrder(): Promise<void> {
-    if (this.loading() || this.destroyed || this.submissionBlocked()) {
+    const card = this.cardNumber;
+    if (!card || this.destroyed || this.isActivatedSubmitButton()) {
       return;
     }
 
     this.loading.set(true);
+    this.lookupFailed.set(false);
     const basket = this.basketService.getCurrentBasketValue();
 
     if (!basket) {
@@ -199,6 +238,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
       // Polling can observe a protected state before an earlier request returns.
       if (this.destroyed || this.submissionBlocked()) return;
+      this.differentCheckoutId = undefined;
       this.acceptStatus(prepared);
 
       if (prepared.state !== 'Ready') {
@@ -219,7 +259,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
       const result = await this.stripe.confirmCardPayment(confirmation.clientSecret, {
         payment_method: {
-          card: this.cardNumber,
+          card,
           billing_details: { name: this.checkoutForm().payment.nameOnCard().value() }
         }
       });
@@ -238,11 +278,30 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     } catch (error: any) {
       if (this.destroyed || this.submissionBlocked()) return;
       const code = error?.error?.code;
-      this.statusMessage.set(code === 'checkout_paused' || code === 'fulfillment_release_not_ready'
-        ? 'Checkout is temporarily unavailable. Your saved checkout is retained.'
-        : code === 'checkout_input_changed' ? 'Your purchase changed. Resume or cancel the saved checkout before starting another.'
-          : 'Payment status is uncertain. Retry the saved checkout; do not start another payment.');
+      if (code === 'checkout_input_changed') {
+        const saved: CheckoutView | undefined = error.savedCheckout;
+        if (saved && this.acceptStatus(saved) && ['Preparing', 'Ready', 'Verifying'].includes(saved.state)) {
+          this.pollStatus(saved.id);
+        }
+        if (this.submissionBlocked()) return;
+        const current = this.checkout();
+        this.differentCheckoutId = current?.id;
+        if (current) this.acceptStatus(current);
+        else this.statusMessage.set('Your saved checkout changed. Reload this page to check its status.');
+        return;
+      }
+      if (this.handlePause(code)) return;
+      this.lookupFailed.set(code === 'checkout_lookup_unavailable');
+      this.statusMessage.set(code === 'checkout_lookup_unavailable'
+        ? 'We could not check the earlier order. Retry Submit order when connected.'
+        : 'Payment status is uncertain. Retry the saved checkout; do not start another payment.');
     } finally { this.loading.set(false); }
+  }
+
+  private handlePause(code?: string): boolean {
+    if (code !== 'checkout_paused' && code !== 'fulfillment_release_not_ready') return false;
+    this.availability.set('paused');
+    return true;
   }
 
   private pollStatus(id: string): void {
@@ -261,31 +320,40 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     if (view.state === 'Verifying') this.confirmationPending.set(true);
     const messages: Record<CheckoutView['state'], string> = {
       Preparing: 'Preparing your saved checkout. Please check again shortly.', Ready: this.confirmationPending()
-        ? 'Waiting for server confirmation. Use Resume saved checkout to check again before paying.'
-        : 'Your checkout is ready for payment.',
+        ? 'Waiting for server confirmation. Check the saved payment status before paying again.'
+        : 'Your checkout details are saved.',
       Verifying: 'Checking payment status. Please wait before trying again.', PaymentVerified: 'Payment received. Your order is awaiting processing.',
       ReviewRequired: 'Your payment needs review. Please contact support before paying again.',
       Expired: 'This checkout has expired. Check its payment status before starting another.', Cancelled: 'This checkout was cancelled.'
     };
-    this.statusMessage.set(messages[view.state]);
+    const different = view.id === this.differentCheckoutId && !this.confirmationPending()
+      && (view.state === 'Ready' || view.state === 'Preparing');
+    this.statusMessage.set(different
+      ? 'A different checkout is open. Check the saved total before cancelling it to use this basket.'
+      : messages[view.state]);
     if (['PaymentVerified', 'ReviewRequired', 'Expired', 'Cancelled'].includes(view.state)) this.polling?.unsubscribe();
     if (view.state === 'PaymentVerified') this.router.navigate(['checkout/success'], { queryParams: { checkout: view.id } });
     return true;
   }
   async resumeSavedCheckout(): Promise<void> {
-    if (this.loading()) return;
+    if (this.loading() || this.destroyed) return;
     this.loading.set(true);
     try {
       const current = this.checkout();
-      // Status stays available when new starts and preparation are paused.
-      const view = current && this.paymentBlocked()
-        ? await lastValueFrom(this.checkoutService.status(current.id))
-        : await lastValueFrom(this.checkoutService.resumeSavedCheckout(current?.id));
+      // While paused or checking, recovery may read status but must never replay a start.
+      const readOnly = this.paymentBlocked() || this.paymentFieldsDisabled();
+      const view = await lastValueFrom(readOnly
+        ? (current ? this.checkoutService.status(current.id) : this.checkoutService.retainedStatus())
+        : this.checkoutService.resumeSavedCheckout(current?.id));
       if (view && !this.destroyed && this.acceptStatus(view)) {
         if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id);
       }
     }
-    catch { this.statusMessage.set('The saved checkout is unavailable. Its identity is retained; please check again.'); }
+    catch (error: any) {
+      if (!this.destroyed && !this.handlePause(error?.error?.code)) {
+        this.statusMessage.set('The saved checkout is unavailable. Its identity is retained; please check again.');
+      }
+    }
     finally { this.loading.set(false); }
   }
   private paymentBlocked(): boolean {
@@ -329,9 +397,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     }
   }
 
-  isActivatedSubmitButton(): boolean | undefined {
+  isActivatedSubmitButton(): boolean {
     return (
-      !this.paymentFormReady() || this.loading() || this.submissionBlocked() ||
+      this.paymentFieldsDisabled() || this.loading() || this.submissionBlocked() ||
       this.checkoutForm().payment().invalid() ||
       !this.cardNumberValid() ||
       !this.cardExpiryValid() ||

@@ -1,5 +1,10 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { errorInterceptor } from 'src/app/core/interceptors/error.interceptor';
+import { ErrorService } from 'src/app/core/services/utility-services/error.service';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AccountService } from 'src/app/core/services/account.service';
 import { CdkStepper } from '@angular/cdk/stepper';
 import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -15,12 +20,19 @@ const stripe={confirmCardPayment:vi.fn(),elements:()=>({create:()=>({mount:vi.fn
 @Component({selector:'app-text-input',template:'',inputs:['label','field']}) class TextFieldStub {}
 describe('rendered A4 payment states',()=>{
   const ready={id:'saved',attemptId:'attempt',state:'Ready',orderId:1,expiresAt:'2026-10-23T06:20:00Z',subtotal:60,shipping:5,total:65,currency:'eur',reviewReason:null};
-  function render(overrides:any={}) {
-    const service={paymentConfiguration:vi.fn().mockReturnValue(of({publishableKey:'pk_test_deployment'})),retainedStatus:vi.fn().mockReturnValue(of(null)),prepareCheckout:vi.fn().mockReturnValue(of(ready)),
+  function render(overrides:any={}, useHttp = false) {
+    const service={availability:vi.fn().mockReturnValue(of({canStart:true})),
+      paymentConfiguration:vi.fn().mockReturnValue(of({publishableKey:'pk_test_deployment'})),retainedStatus:vi.fn().mockReturnValue(of(null)),prepareCheckout:vi.fn().mockReturnValue(of(ready)),
       confirmation:vi.fn().mockReturnValue(of({checkout:ready,clientSecret:'synthetic-secret'})),status:vi.fn().mockReturnValue(of(ready)),...overrides};
     const router={navigate:vi.fn()};
     TestBed.configureTestingModule({providers:[{provide:CdkStepper,useValue:{previous:vi.fn()}},
-      {provide:CheckoutService,useValue:service},{provide:BasketService,useValue:{getCurrentBasketValue:()=>({id:'basket',items:[{id:1,productVariantId:2,quantity:2}]})}},
+      ...(useHttp ? [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting(), CheckoutService,
+        {provide:ErrorService,useValue:{handleError:vi.fn()}},
+        {provide:AccountService,useValue:{currentUser$:of({id:1,email:'buyer@example.test',token:'synthetic'})}}]
+        : [{provide:CheckoutService,useValue:service}]),
+      {provide:BasketService,useValue:{getCurrentBasketValue:()=>({id:'basket',items:useHttp
+        ? [{id:40,productVariantId:41,quantity:1},{id:36,productVariantId:37,quantity:1}]
+        : [{id:1,productVariantId:2,quantity:2}]})}},
       {provide:NotificationService,useValue:{showError:vi.fn()}},{provide:TranslationService,useValue:{translate:(key:string)=>key}},
       {provide:ThemeService,useValue:{theme:signal('light')}},{provide:Router,useValue:router}]});
     TestBed.overrideComponent(CheckoutPaymentComponent,{remove:{imports:[TextInputComponent]},add:{imports:[TextFieldStub]}});
@@ -48,7 +60,10 @@ describe('rendered A4 payment states',()=>{
     const {fixture,component}=render({paymentConfiguration:()=>throwError(()=>new Error('offline'))});fixture.detectChanges();
     expect(stripeConstructor).not.toHaveBeenCalled();expect(component.cardNumber).toBeUndefined();
     expect(fixture.nativeElement.querySelector('button[mat-raised-button]').disabled).toBe(true);
-    expect(fixture.nativeElement.textContent).toContain('Payment form is temporarily unavailable');fixture.destroy();
+    expect(fixture.nativeElement.textContent).toContain('Payment form is temporarily unavailable');
+    expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.payment-fields').textContent).toContain('Card number');
+    fixture.destroy();
   });
   it.each(['pk_live_synthetic','sk_test_private','pk_test_bad key'])('rejects invalid public configuration %s',publishableKey=>{
     const {fixture,component}=render({paymentConfiguration:()=>of({publishableKey})});
@@ -73,6 +88,143 @@ describe('rendered A4 payment states',()=>{
     pending.next({checkout:ready,clientSecret:'synthetic-secret'});pending.complete();await submitted;expect(stripe.confirmCardPayment).toHaveBeenCalledOnce();expect(router.navigate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(0);fixture.detectChanges();expect(router.navigate).not.toHaveBeenCalled();fixture.destroy();
   });
+  it('shows disabled card fields during a pause and enables them after a read-only retry', async () => {
+    const initialAvailability = new Subject<{canStart: boolean}>();
+    const availability = vi.fn().mockReturnValueOnce(initialAvailability).mockReturnValue(of({canStart:true}));
+    const {fixture, component, service} = render({availability});
+    try {
+      const root = fixture.nativeElement;
+      const fields = [component.cardNumber!, component.cardExpiry!, component.cardCvc!];
+      expect(root.querySelector('fieldset').disabled).toBe(true);
+      initialAvailability.next({canStart:false});
+      fixture.detectChanges();
+      expect(root.textContent).toContain('temporarily unavailable');
+      expect(root.textContent).not.toContain('Resume saved checkout');
+      expect(root.querySelector('.payment-fields').closest('[hidden]')).toBeNull();
+      expect(Array.from<HTMLElement>(root.querySelectorAll('.stripe-field-label')).map(label => label.textContent?.trim()))
+        .toEqual(['Card number', 'Expiry date', 'CVC']);
+      expect(root.querySelector('fieldset').disabled).toBe(true);
+      expect(root.querySelector('button[mat-raised-button]').disabled).toBe(true);
+      for (const field of fields) {
+        expect(field.mount).toHaveBeenCalledOnce();
+        expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:true}));
+      }
+      await component.submitOrder();
+      expect(service.paymentConfiguration).toHaveBeenCalledOnce();
+      expect(stripeConstructor).toHaveBeenCalledOnce();
+      const retry = Array.from<HTMLButtonElement>(root.querySelectorAll('button'))
+        .find(button => button.textContent?.includes('Check availability'));
+      retry!.click();
+      fixture.detectChanges();
+      expect(availability).toHaveBeenCalledTimes(2);
+      expect(service.paymentConfiguration).toHaveBeenCalledOnce();
+      for (const field of fields) {
+        expect(field.mount).toHaveBeenCalledOnce();
+        expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:false}));
+      }
+      expect(root.querySelector('fieldset').disabled).toBe(false);
+      expect(root.querySelector('button[mat-raised-button]').disabled).toBe(false);
+      expect(service.prepareCheckout).not.toHaveBeenCalled();
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+    } finally { fixture.destroy(); }
+  });
+
+  it('fails closed when the check is offline and cancels a delayed retry on exit', async () => {
+    const result = new Subject<{canStart:boolean}>();
+    const availability = vi.fn().mockReturnValueOnce(throwError(() => new Error('offline'))).mockReturnValue(result);
+    const {fixture, component, service} = render({availability});
+    expect(fixture.nativeElement.textContent).toContain('Could not check checkout availability');
+    expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(true);
+    component.checkAvailability();
+    component.checkAvailability();
+    await component.submitOrder();
+    expect(availability).toHaveBeenCalledTimes(2);
+    expect(service.prepareCheckout).not.toHaveBeenCalled();
+    fixture.destroy();
+    result.next({canStart:true});
+    expect(component.availability()).toBe('checking');
+    expect(service.paymentConfiguration).toHaveBeenCalledOnce();
+    expect(stripeConstructor).toHaveBeenCalledOnce();
+  });
+
+  it('handles a 503 after card entry once, retaining the two-item request without replay or a global toast', async () => {
+    const key = 'lilishop.checkout.v1:1';
+    localStorage.removeItem(key);
+    const {fixture, component} = render({}, true);
+    const http = TestBed.inject(HttpTestingController);
+    try {
+      const availability = http.expectOne(r => r.url.endsWith('/checkout/availability'));
+      expect(availability.request.method).toBe('GET');
+      availability.flush({canStart:true});
+      http.expectOne(r => r.url.endsWith('/checkout/payment-configuration')).flush({publishableKey:'pk_test_deployment'});
+      await vi.advanceTimersByTimeAsync(0);
+      const submission = component.submitOrder();
+      await vi.advanceTimersByTimeAsync(0);
+      const start = http.expectOne(r => r.url.endsWith('/checkout'));
+      expect(start.request.body.lines).toHaveLength(2);
+      start.flush({code:'checkout_paused'}, {status:503, statusText:'Service Unavailable'});
+      await submission;
+      fixture.detectChanges();
+      expect(TestBed.inject(ErrorService).handleError).not.toHaveBeenCalled();
+      expect(TestBed.inject(NotificationService).showError).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.textContent).toContain('temporarily unavailable');
+      expect(fixture.nativeElement.textContent).not.toContain('Resume saved checkout');
+      expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(true);
+      expect(fixture.nativeElement.querySelector('.payment-fields').closest('[hidden]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('button[mat-raised-button]').disabled).toBe(true);
+      expect(component.cardNumber!.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:true}));
+      await component.submitOrder();
+      component.checkAvailability();
+      http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({canStart:true});
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      expect(component.isActivatedSubmitButton()).toBe(false);
+      expect(component.cardNumber!.mount).toHaveBeenCalledOnce();
+      expect(component.cardNumber!.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:false}));
+      expect(JSON.parse(localStorage.getItem(key)!).requestKey).toBe(start.request.body.requestKey);
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+      http.verify();
+    } finally { fixture.destroy(); localStorage.removeItem(key); }
+  });
+
+  it('keeps saved status readable during a pause even if a Ready response arrives later', async () => {
+    const {fixture, component, service, router} = render({
+      availability: () => of({canStart:false}), retainedStatus: () => of(ready), resumeSavedCheckout: vi.fn()
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(2100);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('temporarily unavailable');
+      expect(fixture.nativeElement.textContent).toContain('Check saved status');
+      expect(fixture.nativeElement.textContent).not.toContain('ready for payment');
+      service.status.mockReturnValue(of({...ready, state:'PaymentVerified'}));
+      await component.resumeSavedCheckout();
+      expect(service.resumeSavedCheckout).not.toHaveBeenCalled();
+      expect(service.status).toHaveBeenCalledWith(ready.id);
+      expect(router.navigate).toHaveBeenCalledWith(['checkout/success'], {queryParams:{checkout:ready.id}});
+      expect(component.paymentFieldsDisabled()).toBe(true);
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+    } finally { fixture.destroy(); }
+  });
+
+  it('blocks further attempts when confirmation is paused after a successful start', async () => {
+    const {fixture, component, service} = render({
+      confirmation: vi.fn().mockReturnValue(throwError(() => ({error:{code:'fulfillment_release_not_ready'}}))),
+      resumeSavedCheckout: vi.fn()
+    });
+    try {
+      await component.submitOrder();
+      await component.submitOrder();
+      await component.resumeSavedCheckout();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Check availability');
+      expect(service.prepareCheckout).toHaveBeenCalledOnce();
+      expect(service.confirmation).toHaveBeenCalledOnce();
+      expect(service.resumeSavedCheckout).not.toHaveBeenCalled();
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+    } finally { fixture.destroy(); }
+  });
+
   it('renders paused starts without confirmation',async()=>{
     const {fixture,component}=render({prepareCheckout:vi.fn().mockReturnValue(throwError(()=>({error:{code:'checkout_paused'}})))});
     await component.submitOrder();fixture.detectChanges();expect(fixture.nativeElement.textContent).toContain('temporarily unavailable');expect(stripe.confirmCardPayment).not.toHaveBeenCalled();fixture.destroy();
@@ -197,13 +349,90 @@ describe('rendered A4 payment states',()=>{
     } finally { fixture.destroy(); }
   });
 
+  it('submits the two current coats once after a rejected earlier request without a checkout ID', async () => {
+    const key = 'lilishop.checkout.v1:1';
+    const original = {basketId: 'old', deliveryMethodId: 1, lines: [{productId: 5, quantity: 1}],
+      shipToAddress: {firstName:'Test', lastName:'Buyer', street:'Road', city:'Test', state:'Test', zipCode:'10000'}};
+    localStorage.setItem(key, JSON.stringify({requestKey:'old-key', fingerprint:JSON.stringify(original), checkoutId:null}));
+    const {fixture, component} = render({}, true);
+    const http = TestBed.inject(HttpTestingController);
+    try {
+      http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({canStart:true});
+      http.expectOne(r => r.url.endsWith('/checkout/payment-configuration')).flush({publishableKey:'pk_test_deployment'});
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      const submit = fixture.nativeElement.querySelector('button[mat-raised-button]');
+      expect(submit.disabled).toBe(false);
+      submit.click();
+      await vi.advanceTimersByTimeAsync(0);
+      const lookup = http.expectOne(r => r.url.endsWith('/checkout/resolve'));
+      expect(lookup.request.body).toEqual({...original, requestKey:'old-key'});
+      lookup.flush({found:false});
+      await vi.advanceTimersByTimeAsync(0);
+      const start = http.expectOne(r => r.url.endsWith('/checkout'));
+      expect(start.request.body.lines).toEqual([
+        {productId:36,productVariantId:37,quantity:1}, {productId:40,productVariantId:41,quantity:1}
+      ]);
+      const checkout = {...ready, id:'coats', subtotal:7600, shipping:5, total:7605};
+      start.flush(checkout);
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(r => r.url.endsWith('/checkout/coats/confirmation')).flush({checkout, clientSecret:'synthetic'});
+      await vi.advanceTimersByTimeAsync(5);
+      http.expectOne(r => r.url.endsWith('/checkout/coats')).flush({...checkout, state:'Verifying'});
+      expect(stripe.confirmCardPayment).toHaveBeenCalledOnce();
+      expect(component.checkout()?.total).toBe(7605);
+      expect(component.checkout()?.state).toBe('Verifying');
+      expect(component.statusMessage()).not.toContain('purchase changed');
+      expect(component.isActivatedSubmitButton()).toBe(true);
+      http.verify();
+    } finally { fixture.destroy(); localStorage.removeItem(key); }
+  });
+
+  it('offers a retry instead of replaying the old basket when its lookup is unavailable', async () => {
+    const {fixture, component, service} = render({
+      prepareCheckout: vi.fn().mockReturnValue(throwError(() => ({error:{code:'checkout_lookup_unavailable'}})))
+    });
+    try {
+      await component.submitOrder();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Retry Submit order');
+      expect(fixture.nativeElement.textContent).not.toContain('Resume saved checkout');
+      expect(service.confirmation).not.toHaveBeenCalled();
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+    } finally { fixture.destroy(); }
+  });
+
+  it('shows the recovered saved checkout and a working cancellation before another purchase', async () => {
+    const {fixture, component, service} = render({
+      prepareCheckout: vi.fn().mockReturnValue(throwError(() => ({
+        error: {code: 'checkout_input_changed'}, savedCheckout: ready
+      }))),
+      cancelSavedCheckout: vi.fn().mockReturnValue(of({...ready, state: 'Cancelled'}))
+    });
+    try {
+      await component.submitOrder();
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(2100);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('different checkout');
+      expect(fixture.nativeElement.textContent).toContain('Saved total');
+      expect(fixture.nativeElement.textContent).toContain('Cancel saved checkout');
+      expect(service.confirmation).not.toHaveBeenCalled();
+      expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+      await component.cancelSavedCheckout();
+      expect(service.cancelSavedCheckout).toHaveBeenCalledWith('saved');
+      expect(component.checkout()).toBeNull();
+      expect(component.isActivatedSubmitButton()).toBe(false);
+    } finally { fixture.destroy(); }
+  });
+
   it('mounts card fields when asynchronously loaded Stripe.js becomes ready',async()=>{
     vi.stubGlobal('Stripe',undefined);
     const {fixture,component}=render();
     try {
       expect(component.cardNumber).toBeUndefined();
       vi.stubGlobal('Stripe',function(){return stripe;});await vi.advanceTimersByTimeAsync(200);
-      expect(component.cardNumber).toBeDefined();expect(component.cardNumber.mount).toHaveBeenCalledOnce();
+      expect(component.cardNumber).toBeDefined();expect(component.cardNumber!.mount).toHaveBeenCalledOnce();
     } finally {fixture.destroy();}
   });
   it('does not mount deferred card fields after the checkout is destroyed',async()=>{

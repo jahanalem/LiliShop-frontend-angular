@@ -64,7 +64,7 @@ describe('A6 follow-up customer Elements authentication',()=>{
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');
     cy.then(()=>cy.task('a6Snapshot',{checkout,label:'elements-auth-success'},{log:false})).then((s:any)=>{
       expect(s.State).eq('PaymentVerified');expect(s.attempts).eq(1);expect(s.handoffs).eq(1);
-      expect(s.receipts.some((r:any)=>r.ApiVersion==='2026-09-30.endive' && r.EventType==='payment_intent.succeeded')).eq(true);
+      expect(s.receipts.some((r:any)=>r.ApiVersion==='2026-11-18.endive' && r.EventType==='payment_intent.succeeded')).eq(true);
     });
     cy.reload();
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');

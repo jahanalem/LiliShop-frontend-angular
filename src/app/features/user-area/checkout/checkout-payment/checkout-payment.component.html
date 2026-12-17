@@ -1,8 +1,30 @@
-<div>
+@if (paymentFieldsDisabled() && checkout()?.state !== 'PaymentVerified') {
+  <p role="status" aria-live="polite">
+    @if (availability() === 'paused') {
+      Checkout is temporarily unavailable.
+    } @else if (availability() === 'unavailable') {
+      Could not check checkout availability. Please try again.
+    } @else if (availability() === 'checking') {
+      Checking payment availability…
+    } @else if (paymentForm() === 'unavailable') {
+      Payment form is temporarily unavailable. Check your connection and payment cookie consent, then try again.
+    } @else {
+      Loading payment form…
+    }
+  </p>
+  @if (availability() !== 'checking' &&
+       (availability() !== 'ready' || paymentForm() === 'unavailable')) {
+    <button mat-stroked-button type="button" class="availability-action" [disabled]="loading()" (click)="checkAvailability()">Check availability</button>
+  }
+}
+<fieldset class="payment-form" [disabled]="paymentFieldsDisabled()">
   <app-text-input [label]="TranslationKeys.Checkout.NameOnCard | translate" [field]="checkoutForm().payment.nameOnCard"></app-text-input>
 
   <div class="payment-fields">
     <div class="stripe-element-container full-width">
+      @if (paymentFieldsDisabled()) {
+        <span class="stripe-field-label">Card number</span>
+      }
       <div #cardNumber class="stripe-element"></div>
       @if (cardErrors) {
         <span class="error-message">{{ cardErrors }}</span>
@@ -10,14 +32,20 @@
     </div>
 
     <div class="stripe-element-container half-width">
+      @if (paymentFieldsDisabled()) {
+        <span class="stripe-field-label">Expiry date</span>
+      }
       <div #cardExpiry class="stripe-element"></div>
     </div>
 
     <div class="stripe-element-container half-width">
+      @if (paymentFieldsDisabled()) {
+        <span class="stripe-field-label">CVC</span>
+      }
       <div #cardCvc class="stripe-element"></div>
     </div>
   </div>
-</div>
+</fieldset>
 
 <div class="action-buttons">
   <button mat-stroked-button color="primary" cdkStepperPrevious>
@@ -33,8 +61,10 @@
 </div>
 
 <p role="status" aria-live="polite">{{ statusMessage() }}</p>
-@if (statusMessage() && checkout()?.state !== 'PaymentVerified') {
-  <button mat-stroked-button [disabled]="loading()" (click)="resumeSavedCheckout()">Resume saved checkout</button>
+@if (statusMessage() && !lookupFailed() && checkout()?.state !== 'PaymentVerified') {
+  <button mat-stroked-button type="button" [disabled]="loading()" (click)="resumeSavedCheckout()">
+    {{ paymentFieldsDisabled() ? 'Check saved status' : 'Resume saved checkout' }}
+  </button>
 }
 @if (checkout(); as saved) {
   <p>Saved total: {{ saved.total }} {{ saved.currency }}</p>
