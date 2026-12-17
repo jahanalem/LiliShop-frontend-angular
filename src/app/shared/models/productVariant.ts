@@ -65,6 +65,7 @@ export interface IVariantUpsertRow {
   price: number;
   previousPrice?: number | null;
   barcode?: string | null;
+  /** Omit to keep the saved weight, or send null to clear it. */
   weightGrams?: number | null;
   isActive: boolean;
   position: number;

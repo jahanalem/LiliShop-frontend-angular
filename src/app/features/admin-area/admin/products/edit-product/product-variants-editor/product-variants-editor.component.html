@@ -159,6 +159,19 @@
           (ngModelChange)="updateRow(rowIndex, { price: $event })">
       </mat-form-field>
 
+      <mat-form-field appearance="outline" class="variant-weight">
+        <mat-label>{{ TranslationKeys.Admin.Products.WeightGrams | translate }}</mat-label>
+        <input matInput type="text" inputmode="numeric" [ngModel]="row.weightInput" [ngModelOptions]="{ standalone: true }"
+          (ngModelChange)="updateRow(rowIndex, { weightInput: $event })">
+        @if (row.weightInput !== null && (row.savedWeightGrams !== null || row.weightInput !== '')) {
+          <button type="button" mat-icon-button matIconSuffix (click)="updateRow(rowIndex, { weightInput: null })"
+            [attr.aria-label]="TranslationKeys.Admin.Products.ClearWeight | translate"
+            [matTooltip]="TranslationKeys.Admin.Products.ClearWeight | translate">
+            <mat-icon>close</mat-icon>
+          </button>
+        }
+      </mat-form-field>
+
       @if (row.id === 0) {
         <mat-form-field appearance="outline" class="variant-stock">
           <mat-label>{{ TranslationKeys.Admin.Products.Stock | translate }}</mat-label>

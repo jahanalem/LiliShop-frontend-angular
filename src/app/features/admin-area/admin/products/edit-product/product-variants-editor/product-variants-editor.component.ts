@@ -46,6 +46,9 @@ interface VariantRow {
   id: number;
   sku: string;
   price: number;
+  savedWeightGrams: number | null;
+  /** A null input is set by the Clear weight action. */
+  weightInput: string | null;
   quantityOnHand: number;
   isActive: boolean;
   position: number;
@@ -213,6 +216,8 @@ export class ProductVariantsEditorComponent implements OnInit {
       id: variant.id,
       sku: variant.sku,
       price: variant.price,
+      savedWeightGrams: variant.weightGrams ?? null,
+      weightInput: variant.weightGrams?.toString() ?? '',
       quantityOnHand: variant.inventory?.quantityOnHand ?? 0,
       isActive: variant.isActive,
       position: variant.position,
@@ -274,6 +279,8 @@ export class ProductVariantsEditorComponent implements OnInit {
       id: 0,
       sku: '',
       price: this.defaultPrice(),
+      savedWeightGrams: null,
+      weightInput: '',
       quantityOnHand: 0,
       isActive: true,
       position: (Math.max(0, ...rows.map(r => r.position)) + 10),
@@ -438,6 +445,8 @@ export class ProductVariantsEditorComponent implements OnInit {
       id: 0,
       sku: draft.sku ?? '',
       price: draft.price,
+      savedWeightGrams: null,
+      weightInput: draft.weightGrams?.toString() ?? '',
       quantityOnHand: draft.quantityOnHand,
       isActive: draft.isActive,
       position: draft.position,
@@ -528,7 +537,15 @@ export class ProductVariantsEditorComponent implements OnInit {
       return;
     }
 
-    const payload: IVariantUpsertRow[] = this.rows().map(row => {
+    const rows = this.rows();
+    const weightUpdates = rows.map(row => this.getWeightUpdate(row));
+    if (weightUpdates.some(weight => typeof weight === 'number'
+      && (!Number.isInteger(weight) || weight < 1 || weight > 2_147_483_647))) {
+      this.errorMessage.set(this.translationService.translate(TranslationKeys.Admin.Products.InvalidWeightGrams));
+      return;
+    }
+
+    const payload: IVariantUpsertRow[] = rows.map((row, index) => {
       const axisValues: IVariantAttributeSelection[] = [];
       const descriptiveValues: IVariantAttributeSelection[] = [];
 
@@ -550,10 +567,12 @@ export class ProductVariantsEditorComponent implements OnInit {
         }
       }
 
+      const weightGrams = weightUpdates[index];
       return {
         id: row.id,
         sku: row.sku?.trim() ? row.sku.trim() : null,
         price: row.price,
+        ...(weightGrams === undefined ? {} : { weightGrams }),
         isActive: row.isActive,
         position: row.position,
         // Only meaningful for new rows (initial stock); the backend ignores it for existing ones.
@@ -564,6 +583,20 @@ export class ProductVariantsEditorComponent implements OnInit {
     });
 
     this.saveVariants(payload);
+  }
+
+  private getWeightUpdate(row: VariantRow): number | null | undefined {
+    if (row.weightInput === null) {
+      return row.savedWeightGrams === null ? undefined : null;
+    }
+
+    const input = row.weightInput.trim();
+    if (input === (row.savedWeightGrams?.toString() ?? '')) {
+      return undefined;
+    }
+
+    const grams = /^\d+$/.test(input) ? Number(input) : Number.NaN;
+    return grams === row.savedWeightGrams ? undefined : grams;
   }
 
   /**

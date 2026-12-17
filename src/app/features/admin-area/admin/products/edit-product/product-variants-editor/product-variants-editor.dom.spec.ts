@@ -80,6 +80,34 @@ async function setup(attributes: IProductAttribute[], variants: IProductVariant[
   return { fixture, component, variantServiceMock };
 }
 
+async function setupWeightedVariants() {
+  const variants = [250, 400].map((weightGrams, index): IProductVariant => {
+    const variant = axisLessDefault(5 + index);
+    const size = sizeAttr.values![index];
+    return {
+      ...variant,
+      sku: `P49-${size.code.toUpperCase()}`,
+      axisSignature: `10:${size.id}`,
+      weightGrams,
+      attributeValues: [{
+        id: index + 1, productVariantId: variant.id, productAttributeId: sizeAttr.id,
+        productAttributeValueId: size.id, isDefining: true
+      }],
+      inventory: { ...variant.inventory!, quantityOnHand: 7 + index }
+    };
+  });
+
+  const context = await setup([sizeAttr], variants);
+  await context.fixture.whenStable();
+  context.fixture.detectChanges();
+  return { ...context, editor: context.fixture.nativeElement as HTMLElement };
+}
+
+function editInput(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}
+
 /** Opens the Nth <mat-select> on the page and clicks the option whose text matches (via the overlay). */
 function pickOption(fixture: ComponentFixture<any>, selectIndex: number, optionText: string) {
   const selects = fixture.nativeElement.querySelectorAll('mat-select');
@@ -95,6 +123,70 @@ function pickOption(fixture: ComponentFixture<any>, selectIndex: number, optionT
 }
 
 describe('ProductVariantsEditorComponent (DOM)', () => {
+  it('shows both saved weights and omits them from a price-only batch save', async () => {
+    const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
+    const weights = editor.querySelectorAll<HTMLInputElement>('.variant-weight input');
+    expect(Array.from(weights, input => input.value)).toEqual(['250', '400']);
+
+    editInput(editor.querySelector<HTMLInputElement>('.variant-price input')!, '105');
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+
+    const [edited, untouched] = variantServiceMock.saveVariants.mock.calls[0][1] as IVariantUpsertRow[];
+    expect(edited).toMatchObject({ id: 5, price: 105, quantityOnHand: 7 });
+    expect(untouched).toMatchObject({ id: 6, price: 100, quantityOnHand: 8 });
+    expect(edited).not.toHaveProperty('weightGrams');
+    expect(untouched).not.toHaveProperty('weightGrams');
+  });
+
+  it.each([['415', 415], [null, null]])(
+    'sends weight %s for the edited row only',
+    async (input, expectedWeight) => {
+      const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
+      const field = editor.querySelector<HTMLElement>('.variant-weight')!;
+      if (input === null) {
+        field.querySelector<HTMLButtonElement>('button')!.click();
+      } else {
+        editInput(field.querySelector<HTMLInputElement>('input')!, input);
+      }
+      fixture.detectChanges();
+      editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+
+      const [edited, untouched] = variantServiceMock.saveVariants.mock.calls[0][1] as IVariantUpsertRow[];
+      expect(edited).toMatchObject({ id: 5, weightGrams: expectedWeight });
+      expect(untouched.id).toBe(6);
+      expect(untouched).not.toHaveProperty('weightGrams');
+    }
+  );
+
+  it.each(['', '0', '-1', '12.5', '2147483648'])('blocks saving a stored weight edited to "%s"', async value => {
+    const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
+    editInput(editor.querySelector<HTMLInputElement>('.variant-weight input')!, value);
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+    fixture.detectChanges();
+
+    expect(variantServiceMock.saveVariants).not.toHaveBeenCalled();
+    expect(editor.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
+  });
+
+  it('saves an initial weight for a new variant', async () => {
+    const { editor, fixture, component, variantServiceMock } = await setupWeightedVariants();
+    component.addRow();
+    component.setSingleValue(2, sizeAttr.id, 103);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const weights = editor.querySelectorAll<HTMLInputElement>('.variant-weight input');
+    expect(weights[2].value).toBe('');
+    editInput(weights[2], '175');
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+
+    const payload = variantServiceMock.saveVariants.mock.calls[0][1] as IVariantUpsertRow[];
+    expect(payload[2]).toMatchObject({ id: 0, weightGrams: 175 });
+  });
+
   it('BUG 3: an axis pick on one row never bleeds into another row', async () => {
     // Single defining Select attribute → exactly one <mat-select> per row.
     const { fixture, component } = await setup([sizeAttr], [axisLessDefault(5)]);

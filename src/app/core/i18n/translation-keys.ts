@@ -207,6 +207,7 @@ export const TranslationKeys = {
       BasePrice: 'Admin.Products.BasePrice',
       BulkEdit: 'Admin.Products.BulkEdit',
       BulkStockDraftOnly: 'Admin.Products.BulkStockDraftOnly',
+      ClearWeight: 'Admin.Products.ClearWeight',
       CreateFirst: 'Admin.Products.CreateFirst',
       Deactivate: 'Admin.Products.Deactivate',
       DefiningAttributes: 'Admin.Products.DefiningAttributes',
@@ -228,6 +229,7 @@ export const TranslationKeys = {
       GenerateHint: 'Admin.Products.GenerateHint',
       GenerateVariants: 'Admin.Products.GenerateVariants',
       IdentityLockedHelper: 'Admin.Products.IdentityLockedHelper',
+      InvalidWeightGrams: 'Admin.Products.InvalidWeightGrams',
       MissingAxisValues: 'Admin.Products.MissingAxisValues',
       NameLabel: 'Admin.Products.NameLabel',
       New: 'Admin.Products.New',
@@ -257,6 +259,7 @@ export const TranslationKeys = {
       VariantsHint: 'Admin.Products.VariantsHint',
       VariantsSaveFailed: 'Admin.Products.VariantsSaveFailed',
       VariantsSaved: 'Admin.Products.VariantsSaved',
+      WeightGrams: 'Admin.Products.WeightGrams',
     },
     Profile: {
       CurrentPassword: 'Admin.Profile.CurrentPassword',
