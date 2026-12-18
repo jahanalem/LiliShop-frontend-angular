@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, Input, OnInit, signal, computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, Input, OnInit, signal, computed, afterNextRender } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OrderParcelsComponent } from './order-parcels.component';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -19,6 +19,8 @@ type Payload = CheckoutDetail|InboxDetail|WorkDetail|OrderDetail|MailRow;
 export class OperationsDetailComponent extends OperationsDisplay implements OnInit {
   @Input() kind = 'checkouts';
   private service=inject(OperationsService);private actions=inject(FulfillmentService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);
+  private injector = inject(Injector);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
   private reload$=new BehaviorSubject(0);
   readonly checkout=signal<CheckoutDetail|null>(null);readonly receipt=signal<InboxDetail|null>(null);readonly work=signal<WorkDetail|null>(null);readonly order=signal<OrderDetail|null>(null);readonly mail=signal<MailRow|null>(null);
   readonly loading=signal(true);readonly error=signal('');readonly actionError=signal('');readonly busy=signal(false);readonly loadedAt=signal<string|null>(null);
@@ -28,15 +30,23 @@ export class OperationsDetailComponent extends OperationsDisplay implements OnIn
   ngOnInit():void {
     this.kind=this.route.snapshot.data['kind']??this.kind;
     const p=this.route.snapshot.queryParamMap;const from=p.get('returnTo');
-    this.backPath=from==='processing'?'/admin/fulfillment':`/admin/operations/${['checkouts','inbox','mail','audit'].includes(from??'')?from:(this.kind==='orders'?'checkouts':this.kind)}`;
+    this.backPath=from==='processing'?'/admin/fulfillment':`/admin/operations/${['checkouts','inbox','mail','audit','dispatch'].includes(from??'')?from:(this.kind==='orders'?'checkouts':this.kind)}`;
     if(this.kind==='processing'&&!from)this.backPath='/admin/fulfillment';
     for(const key of ['page','pageSize','search','state','mailState','timing','verification','mode','scope','sort','direction'])if(p.has(key))this.backQuery[key]=p.get(key)!;
+    if (from === 'dispatch' && p.has('after')) this.backQuery['after'] = p.get('after')!;
     combineLatest([this.route.paramMap,this.reload$]).pipe(map(([params])=>params.get('id')??''),
       tap(id=>{this.id=id;this.loading.set(true);this.error.set('');this.checkout.set(null);this.receipt.set(null);this.work.set(null);this.order.set(null);this.mail.set(null);this.links.set([]);}),
       switchMap(id=>this.read(id).pipe(map(value=>({value,error:''})),catchError(e=>of({value:null,error:this.failure(e.status)})))),takeUntilDestroyed(this.destroy)
     ).subscribe(({value,error})=>{this.loading.set(false);this.error.set(error);if(!value)return;this.loadedAt.set(new Date().toISOString());
       if(this.kind==='checkouts')this.checkout.set(value as CheckoutDetail);else if(this.kind==='inbox')this.receipt.set(value as InboxDetail);else if(this.kind==='processing')this.work.set(value as WorkDetail);else if(this.kind==='orders')this.order.set(value as OrderDetail);else this.mail.set(value as MailRow);
       this.buildLinks();
+      if (this.kind === 'orders' && this.route.snapshot.fragment === 'order-parcels') {
+        afterNextRender(() => {
+          const section = this.host.nativeElement.querySelector<HTMLElement>('#order-parcels');
+          section?.focus({ preventScroll: true });
+          section?.scrollIntoView?.({ block: 'start' });
+        }, { injector: this.injector });
+      }
     });
   }
   private read(id:string):Observable<Payload> { switch(this.kind){case 'checkouts':return this.service.checkout(id);case 'inbox':return this.service.receipt(id);case 'processing':return this.service.work(id);case 'orders':return this.service.order(id);default:return this.service.mail(id);} }

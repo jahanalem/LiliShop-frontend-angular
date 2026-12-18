@@ -1,0 +1,87 @@
+<div class="operations">
+  <div class="heading">
+    <div><p class="eyebrow">LiliShop &middot; {{ 'Title' | opsText }}</p><h1>{{ 'dispatch' | opsText }}</h1></div>
+    <button mat-stroked-button type="button" (click)="refresh()" [disabled]="loading()">{{ 'Refresh' | opsText }}</button>
+  </div>
+  <app-ops-nav />
+  <form class="toolbar" (ngSubmit)="filter({})" [attr.aria-label]="'DispatchFilters' | opsText">
+    <mat-form-field class="search" appearance="outline">
+      <mat-label>{{ 'DispatchSearch' | opsText }}</mat-label>
+      <input matInput name="search" maxlength="80" [(ngModel)]="searchInput" />
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>{{ 'DispatchStatus' | opsText }}</mat-label>
+      <mat-select name="state" [value]="query.state" (selectionChange)="filter({state: $event.value})">
+        <mat-option value="">{{ 'DispatchAllStatuses' | opsText }}</mat-option>
+        @for (state of states; track state) { <mat-option [value]="state">{{ state | opsText }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline">
+      <mat-label>{{ 'Sort' | opsText }}</mat-label>
+      <mat-select name="direction" [value]="query.direction" (selectionChange)="filter({direction: $event.value})">
+        <mat-option value="desc">{{ 'DispatchHighestFirst' | opsText }}</mat-option>
+        <mat-option value="asc">{{ 'DispatchLowestFirst' | opsText }}</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-flat-button type="submit">{{ 'DispatchApply' | opsText }}</button>
+  </form>
+
+  @if (loading()) {
+    <div class="loading" role="status"><mat-spinner diameter="32" />{{ 'Loading' | opsText }}</div>
+  } @else if (error()) {
+    <div class="error" role="alert">{{ error() | opsText }}</div>
+  } @else if (page(); as current) {
+    @if (current.data.length) {
+      <p class="muted">{{ 'DispatchQuantitiesHelp' | opsText }}</p>
+      <div class="table-panel table-scroll">
+        <table [attr.aria-label]="'dispatch' | opsText">
+          <thead><tr>
+            <th scope="col">{{ 'Order' | opsText }}</th>
+            <th scope="col">{{ 'DispatchStatus' | opsText }}</th>
+            <th scope="col">{{ 'DispatchPaymentFulfillment' | opsText }}</th>
+            <th scope="col">{{ 'Destination' | opsText }}</th>
+            <th scope="col">{{ 'ParcelPurchased' | opsText }}</th>
+            <th scope="col">{{ 'ParcelFulfilled' | opsText }}</th>
+            <th scope="col">{{ 'ParcelAllocated' | opsText }}</th>
+            <th scope="col">{{ 'ParcelAvailable' | opsText }}</th>
+            <th scope="col">{{ 'DraftParcels' | opsText }}</th>
+          </tr></thead>
+          <tbody>
+            @for (row of current.data; track row.orderId) {
+              <tr>
+                <td><a [routerLink]="['/admin/operations/orders', row.orderId]" fragment="order-parcels"
+                    [queryParams]="{returnTo: 'dispatch', search: query.search, state: query.state,
+                      direction: query.direction, after: query.after}">
+                    {{ 'Order' | opsText }} #{{ row.orderId }}
+                </a></td>
+                <td><app-ops-badge [value]="row.state" />
+                  @if (row.blockReason) { <small>{{ row.blockReason | opsText }}</small> }
+                </td>
+                <td>
+                  <app-ops-badge [value]="row.checkoutState ?? 'NotRecorded'" />
+                  <small>{{ (row.fulfillmentState ?? 'NotInitialized') | opsText }}</small>
+                </td>
+                <td>{{ row.countryCode ?? ('NotRecorded' | opsText) }}
+                  <small><bdi>{{ row.service ?? ('NotRecorded' | opsText) }}</bdi></small>
+                </td>
+                <td>{{ row.purchased }}</td><td>{{ row.fulfilled }}</td><td>{{ row.allocated }}</td>
+                <td>{{ row.available ?? ('Unavailable' | opsText) }}</td><td>{{ row.draftCount }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      @let emptyMessage = current.nextAfter ? 'DispatchNoMatchesInBatch' : query.after ? 'DispatchNoMoreMatches' : 'DispatchNoMatches';
+      <p class="empty" role="status">{{ emptyMessage | opsText }}</p>
+    }
+    @if (query.after || current.nextAfter) {
+      <div class="links" role="group" [attr.aria-label]="'DispatchPagination' | opsText">
+        <button mat-stroked-button type="button" [disabled]="!query.after"
+          (click)="navigate({...query, after: null})">{{ 'DispatchFirstPage' | opsText }}</button>
+        <button mat-stroked-button type="button" [disabled]="!current.nextAfter"
+          (click)="navigate({...query, after: current.nextAfter})">{{ 'DispatchNextPage' | opsText }}</button>
+      </div>
+    }
+  }
+</div>

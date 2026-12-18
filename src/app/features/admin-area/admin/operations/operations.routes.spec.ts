@@ -2,6 +2,8 @@ import { HANDLE_ERROR_LOCALLY } from 'src/app/core/interceptors/local-error-hand
 import { Component } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
@@ -36,12 +38,117 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
 
   it.each([null,'Customer','Administrator'])('blocks every operations route for %s',async role=>{
     configure(role);const h=await RouterTestingHarness.create();
-    for(const path of ['checkouts','inbox','mail','controls','audit','orders/1']){
+    for(const path of ['checkouts','inbox','mail','controls','audit','orders/1','dispatch']){
       await h.navigateByUrl('/admin/operations/'+path);
       expect(TestBed.inject(Router).url).not.toContain('/admin/operations');
     }
     http.expectNone(r=>r.url.includes('/operations/'));
   });
+  describe('dispatch queue', () => {
+    const path = '/admin/operations/dispatch';
+
+    function dispatch() {
+      const match = http.expectOne(r => r.url.endsWith('/operations/dispatch'));
+      expect(match.request.method).toBe('GET');
+      expect(match.request.context.get(HANDLE_ERROR_LOCALLY)).toBe(true);
+      return match;
+    }
+
+    it('shows the saved eligibility, parcel balances and a contextual order link', async () => {
+      configure();
+      const h = await RouterTestingHarness.create(path + '?state=PartiallyAllocated&after=18');
+      expect(h.routeNativeElement?.textContent).toContain('Loading');
+      const request = dispatch();
+      expect(request.request.params.get('state')).toBe('PartiallyAllocated');
+      expect(request.request.params.get('after')).toBe('18');
+      request.flush({ data: [{ orderId: 12, state: 'PartiallyAllocated', checkoutState: 'PaymentVerified',
+        fulfillmentState: 'Complete', blockReason: null, countryCode: 'DE', service: 'standard',
+        purchased: 5, fulfilled: 5, allocated: 2, available: 3, draftCount: 1 }], nextAfter: 12 });
+      h.detectChanges();
+      const cells = Array.from(h.routeNativeElement!.querySelectorAll('tbody td')).map(cell => cell.textContent?.trim());
+      expect(cells.slice(-5)).toEqual(['5', '5', '2', '3', '1']);
+      expect(cells[1]).toContain('Partially allocated');
+      expect(cells[3]).toContain('standard');
+      const orderLink = h.routeNativeElement!.querySelector<HTMLAnchorElement>('tbody a')!;
+      expect(orderLink.hash).toBe('#order-parcels');
+      expect(orderLink.search).toContain('returnTo=dispatch');
+      await h.navigateByUrl(orderLink.getAttribute('href')!);
+      http.expectOne(r => r.url.endsWith('/orders/12')).flush({
+        id: 12, orderDate: now, status: 'PaymentReceived', flowVersion: 1, lines: [],
+        money: { currency: 'eur', complete: true, subtotal: 60, shipping: 5, total: 65, snapshotState: 'Captured' },
+      });
+      h.detectChanges();
+      http.expectOne(r => r.url.endsWith('/orders/12/shipments')).flush({
+        orderId: 12, revision: 1, lines: [], parcels: [], history: [],
+      });
+      h.detectChanges();
+      expect(h.routeNativeElement?.querySelector('#order-parcels app-order-parcels')).toBeTruthy();
+      const back = Array.from(h.routeNativeElement!.querySelectorAll<HTMLAnchorElement>('a'))
+        .find(a => a.pathname === path && a.search.includes('after=18'));
+      expect(back?.getAttribute('href')).toContain(path + '?');
+      expect(back?.search).toContain('state=PartiallyAllocated');
+      expect(back?.search).toContain('after=18');
+    });
+
+    it('continues past a sparse page and can return to the first page', async () => {
+      configure();
+      const h = await RouterTestingHarness.create(path + '?after=18');
+      dispatch().flush({ data: [], nextAfter: 15 });
+      h.detectChanges();
+      expect(h.routeNativeElement?.textContent).toContain('No matching orders in this group');
+      const buttons = Array.from(h.routeNativeElement!.querySelectorAll('button'));
+      buttons.find(b => b.textContent?.trim() === 'Next page')!.click();
+      await h.fixture.whenStable();
+      const next = dispatch();
+      expect(next.request.params.get('after')).toBe('15');
+      next.flush({ data: [], nextAfter: null });
+      h.detectChanges();
+      Array.from(h.routeNativeElement!.querySelectorAll('button')).find(b => b.textContent?.trim() === 'First page')!.click();
+      await h.fixture.whenStable();
+      const first = dispatch();
+      expect(first.request.params.has('after')).toBe(false);
+      first.flush({ data: [], nextAfter: null });
+    });
+
+    it('applies search and status from the form and handles empty and failed requests', async () => {
+      configure();
+      const h = await RouterTestingHarness.create(path + '?after=18');
+      dispatch().flush({ data: [], nextAfter: null });
+      h.detectChanges();
+      expect(h.routeNativeElement?.textContent).toContain('No more matching orders');
+      const input = h.routeNativeElement!.querySelector<HTMLInputElement>('input[name=search]')!;
+      input.value = '  #42 ';
+      input.dispatchEvent(new Event('input'));
+      h.routeNativeElement!.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await h.fixture.whenStable();
+      const searched = dispatch();
+      expect(searched.request.params.get('search')).toBe('#42');
+      expect(searched.request.params.has('after')).toBe(false);
+      searched.flush({ data: [], nextAfter: null });
+      h.detectChanges();
+      const loader = TestbedHarnessEnvironment.loader(h.fixture);
+      const [status, direction] = await loader.getAllHarnesses(MatSelectHarness);
+      await status.clickOptions({ text: 'Requires attention' });
+      await h.fixture.whenStable();
+      const filtered = dispatch();
+      expect(filtered.request.params.get('state')).toBe('RequiresAttention');
+      expect(filtered.request.params.get('search')).toBe('#42');
+      filtered.flush({}, { status: 503, statusText: 'Unavailable' });
+      h.detectChanges();
+      expect(h.routeNativeElement?.querySelector('[role=alert]')?.textContent).toContain('temporarily unavailable');
+      const refresh = Array.from(h.routeNativeElement!.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Refresh')!;
+      refresh.click();
+      dispatch().flush({ data: [], nextAfter: null });
+      h.detectChanges();
+      await direction.clickOptions({ text: 'Lowest order ID first' });
+      await h.fixture.whenStable();
+      const sorted = dispatch();
+      expect(sorted.request.params.get('direction')).toBe('asc');
+      expect(sorted.request.params.get('state')).toBe('RequiresAttention');
+      sorted.flush({ data: [], nextAfter: null });
+    });
+  });
+
   it('distinguishes loading, no matches, real empty and forbidden while retaining filter context',async()=>{
     configure();const h=await RouterTestingHarness.create('/admin/operations/checkouts?search=missing&page=2');summary();
     h.detectChanges();expect(h.routeNativeElement?.textContent).toContain('Loading');

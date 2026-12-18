@@ -62,9 +62,9 @@ export class OperationsBadgeComponent {
 
   @Input() value = 'NotRecorded';
 
-  get good() { return ['PaymentVerified','Complete','Completed','Accepted','Captured','RecoveredFromInvoice','Matched','Done'].includes(this.value); }
+  get good() { return ['PaymentVerified','Complete','Completed','Accepted','Captured','RecoveredFromInvoice','Matched','Done','ReadyForPacking'].includes(this.value); }
 
-  get attention() { return ['Review','ReviewRequired','UnknownDelivery','LeaseExpired','Expired','Cancelled','Unresolved','Unavailable','Conflict'].includes(this.value); }
+  get attention() { return ['Review','ReviewRequired','UnknownDelivery','LeaseExpired','Expired','Cancelled','Unresolved','Unavailable','Conflict','RequiresAttention'].includes(this.value); }
 
 }
 
@@ -84,7 +84,7 @@ export class OperationsIdComponent { @Input() value: string|number|null|undefine
 
 export class OperationsNavComponent {
 
-  tabs = [{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
+  tabs = [{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
 
 }
 

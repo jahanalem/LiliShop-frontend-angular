@@ -22,6 +22,16 @@ export const operationsFallback: Record<string,string> = {
 
   AcceptedShipping:'Accepted shipping quote', Destination:'Destination country', Service:'Service', RateRevision:'Rate revision', QuoteAcceptedAt:'Accepted at',
 
+  dispatch:'Dispatch queue', DispatchFilters:'Dispatch filters', DispatchSearch:'Order ID or checkout ID',
+  DispatchStatus:'Allocation status', DispatchAllStatuses:'All statuses', DispatchApply:'Search',
+  DispatchHighestFirst:'Highest order ID first', DispatchLowestFirst:'Lowest order ID first',
+  DispatchPaymentFulfillment:'Checkout and fulfillment', ParcelPurchased:'Purchased', DraftParcels:'Draft parcels',
+  ReadyForPacking:'Ready for packing', PartiallyAllocated:'Partially allocated',
+  FullyAllocated:'Fully allocated to drafts', RequiresAttention:'Requires attention',
+  DispatchQuantitiesHelp:'Fulfilled shows recorded stock postings. Available units are shown after the parcel eligibility checks pass.',
+  DispatchNoMatches:'No orders match the current filters.', DispatchNoMoreMatches:'No more matching orders.',
+  DispatchNoMatchesInBatch:'No matching orders in this group. Continue to search older or newer orders.',
+  DispatchPagination:'Dispatch queue pages', DispatchFirstPage:'First page', DispatchNextPage:'Next page',
   OrderParcels:'Order parcels', ParcelAllocation:'Parcel allocation', ParcelAllocated:'Allocated', ParcelAvailable:'Available',
   ParcelUnits:'Units for this parcel', ParcelFulfilled:'Fulfilled', ParcelLine:'Line', ParcelHistory:'Parcel history',
   ParcelHelp:'Enter whole units for the lines to include. Leave other lines blank. Drafts reserve allocation until voided.',

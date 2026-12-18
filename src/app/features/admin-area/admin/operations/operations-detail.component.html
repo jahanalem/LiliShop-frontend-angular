@@ -37,11 +37,13 @@
 
     @if(order();as d){<section class="panel"><h2>{{ 'Order' | opsText }} #{{ d.id }}</h2><p>{{ d.status }} &middot; {{ time(d.orderDate) }} UTC</p><h3>{{ 'Lines' | opsText }}</h3><app-ops-lines [lines]="d.lines" [currency]="d.money.currency" /></section>
 
-      @if (d.flowVersion === 1) {
-        <app-order-parcels [orderId]="d.id" />
-      } @else {
-        <p class="muted">{{ 'HistoricalOrder' | opsText }}</p>
-      }
+      <div id="order-parcels" tabindex="-1">
+        @if (d.flowVersion === 1) {
+          <app-order-parcels [orderId]="d.id" />
+        } @else {
+          <p class="muted">{{ 'HistoricalOrder' | opsText }}</p>
+        }
+      </div>
     }
 
     @if(work();as d){<section class="panel"><div class="section-heading"><h2>{{ 'processing' | opsText }} &middot; {{ 'Order' | opsText }} #{{ d.orderId }}</h2><app-ops-badge [value]="d.execution?.state??'NotInitialized'" /></div><dl class="facts"><dt>{{ 'Handoff' | opsText }}</dt><dd><app-ops-id [value]="d.id" /></dd><dt>{{ 'Attempt' | opsText }}</dt><dd><app-ops-id [value]="d.attemptId" /></dd></dl><details class="muted"><summary>{{ 'HistoricalLabel' | opsText }}</summary><p><bdi>{{ d.historicalHandoffState }}</bdi> &middot; {{ 'HistoricalHelp' | opsText }}</p></details>

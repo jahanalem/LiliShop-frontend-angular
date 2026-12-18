@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
 import { environment } from 'src/environments/environment';
+import { DispatchPage, DispatchQuery } from 'src/app/shared/models/dispatch-queue';
 import { ShipmentAction, ShipmentCommand, ShipmentPlan } from 'src/app/shared/models/shipments';
 import { CheckoutDetail, ControlsStatus, InboxDetail, MailRow, OperationsKind, OperationsPage, OperationsQuery, OperationsRow, OperationsSummary, OrderDetail, WorkDetail } from 'src/app/shared/models/operations';
 
@@ -15,6 +16,12 @@ export class OperationsService {
     let params = new HttpParams();
     for (const [key,value] of Object.entries(query)) if (value !== '' && value !== null) params = params.set(key, value);
     return this.http.get<OperationsPage<OperationsRow>>(`${this.base}/${kind}`, {...this.options,params});
+  }
+  dispatch(query: DispatchQuery) {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== '' && value !== null) params = params.set(key, value);
+    return this.http.get<DispatchPage>(`${this.base}/dispatch`, { ...this.options, params });
   }
   checkout(id: string) { return this.http.get<CheckoutDetail>(`${this.base}/checkouts/${encodeURIComponent(id)}`, this.options); }
   receipt(id: string) { return this.http.get<InboxDetail>(`${this.base}/inbox/${encodeURIComponent(id)}`, this.options); }
