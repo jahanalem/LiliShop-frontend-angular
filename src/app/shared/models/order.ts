@@ -6,7 +6,16 @@ export interface IOrderToCreate {
   shipToAddress   : IAddress;
 }
 
+export interface DispatchedParcel {
+  dispatchedAt: string;
+  carrier: string;
+  trackingNumber?: string | null;
+  items: Pick<IOrderItem, 'productName' | 'sku' | 'variantDescription' | 'quantity'>[];
+}
+
 export interface IOrder {
+  shippingStatus?: 'NotDispatched' | 'PartiallyDispatched' | 'FullyDispatched' | null;
+  parcels?: DispatchedParcel[] | null;
   id            : number;
   buyerEmail    : string;
   orderDate     : string;

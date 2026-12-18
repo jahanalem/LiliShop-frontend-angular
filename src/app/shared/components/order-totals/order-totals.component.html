@@ -13,12 +13,18 @@
         </li>
         <li class="order-summary-item">
           <span>{{ TranslationKeys.OrderTotals.Shipping | translate }}</span>
-          <strong><bdi>{{shippingPrice() | money:currency()}}</bdi></strong>
+          @if (pendingQuote()) {
+            <span>{{ TranslationKeys.OrderTotals.PendingQuote | translate }}</span>
+          } @else {
+            <strong><bdi>{{shippingPrice() | money:currency()}}</bdi></strong>
+          }
         </li>
-        <li class="order-summary-item order-total">
-          <span>{{ TranslationKeys.OrderTotals.Total | translate }}</span>
-          <strong class="total-price"><bdi>{{total() | money:currency()}}</bdi></strong>
-        </li>
+        @if (!pendingQuote()) {
+          <li class="order-summary-item order-total">
+            <span>{{ TranslationKeys.OrderTotals.Total | translate }}</span>
+            <strong class="total-price"><bdi>{{total() | money:currency()}}</bdi></strong>
+          </li>
+        }
       </ul>
     </div>
   </div>

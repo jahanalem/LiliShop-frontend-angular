@@ -26,6 +26,11 @@
       </mat-cell>
     </ng-container>
 
+    <ng-container matColumnDef="shipping">
+      <mat-header-cell *matHeaderCellDef>{{ TranslationKeys.Orders.Shipping | translate }}</mat-header-cell>
+      <mat-cell *matCellDef="let order">{{ shippingLabel(order.shippingStatus) | translate }}</mat-cell>
+    </ng-container>
+
     <!-- Action Column -->
     <ng-container matColumnDef="action">
       <mat-header-cell *matHeaderCellDef> {{ TranslationKeys.Orders.Action | translate }} </mat-header-cell>

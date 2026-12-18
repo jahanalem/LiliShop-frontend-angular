@@ -1,25 +1,10 @@
-@if (shipping && !shipping.legacy()) {
-  <app-checkout-shipping-quote />
-} @else {
-  <div class="delivery-section">
-    <h4>{{ TranslationKeys.Checkout.ChooseDelivery | translate }}</h4>
-
-    <mat-radio-group [value]="checkoutForm().delivery.deliveryMethod().value()">
-      @for (dMethod of deliveryMethods(); track dMethod.id) {
-        <mat-radio-button (click)="onDeliveryMethodChange(dMethod)" [value]="dMethod.id" class="delivery-option">
-          <strong class="delivery-title"><span>{{ dMethod.shortName }} - </span><bdi>{{ dMethod.price | money:shopCurrency.currency() }}</bdi></strong>
-          <span class="label-description">{{ dMethod.description }}</span>
-        </mat-radio-button>
-      }
-    </mat-radio-group>
-  </div>
-}
+<app-checkout-shipping-quote />
 
 <div class="action-buttons">
   <button mat-stroked-button color="primary" cdkStepperPrevious>
     <mat-icon>arrow_back</mat-icon> {{ TranslationKeys.Checkout.BackToAddress | translate }}
   </button>
-  <button mat-raised-button color="accent" [disabled]="shipping && !shipping.legacy() ? !shipping.input() : checkoutForm().delivery().invalid()" cdkStepperNext>
+  <button mat-raised-button color="accent" [disabled]="!shipping.input()" cdkStepperNext>
     {{ TranslationKeys.Checkout.GoToReview | translate }} <mat-icon>arrow_forward</mat-icon>
   </button>
 </div>

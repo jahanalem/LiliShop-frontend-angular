@@ -7,11 +7,9 @@ import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-cou
 
 import { catchError, map, Observable, of, from, firstValueFrom, switchMap, take, tap } from 'rxjs';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
-import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from 'src/environments/environment';
-import { IDeliveryMethod } from 'src/app/shared/models/deliveryMethod';
-import { Router } from '@angular/router';
 
 
 interface SavedCheckout { requestKey: string; fingerprint: string; checkoutId: string | null; }
@@ -25,33 +23,6 @@ export class CheckoutService {
   private baskets = inject(BasketService);
 
   private readonly baseUrl: string = environment.apiUrl;
-  private router = inject(Router);
-
-  /**
-   * Fetches available delivery methods from the server.
-   *
-   * Sends a GET request to fetch all available delivery methods and sorts them by price in descending order.
-   *
-   * @returns {Observable<IDeliveryMethod[]>} An Observable of an array of delivery methods.
-   */
-  getDeliveryMethods(): Observable<IDeliveryMethod[]> {
-    const url = `${this.baseUrl}orders/deliveryMethods`;
-    return this.http.get<IDeliveryMethod[]>(url).pipe(
-      map((dm: IDeliveryMethod[]) => dm.sort((a, b) => b.price - a.price)),
-      catchError((error: HttpErrorResponse) => {
-        if (error.status === 401) {
-          console.error('User is not authenticated. Please log in.');
-          this.router.navigate(['/account/login']);
-        } else if (error.status === 404) {
-          console.warn('No delivery methods found.');
-        } else {
-          console.error('An error occurred while fetching delivery methods:', error);
-        }
-
-        return of([]);
-      })
-    );
-  }
 
   // Checkout views own recovery and show a single message without the raw HTTP URL.
   private checkoutOptions() {
@@ -91,7 +62,7 @@ export class CheckoutService {
     return this.http.get<{requiresQuote: boolean}>(`${this.baseUrl}checkout/shipping-mode`, this.checkoutOptions()).pipe(
       map(result => {
         if (typeof result?.requiresQuote !== 'boolean') throw new Error('Shipping mode unavailable');
-        return { kind: result.requiresQuote ? 'quoted' : 'legacy' } as DeliveryPlan;
+        return { kind: result.requiresQuote ? 'quoted' : 'unavailable' } as const;
       }));
   }
 
@@ -150,7 +121,9 @@ export class CheckoutService {
       switchMap(result => from(this.storageKey()).pipe(map(ownerKey => {
         if (ownerKey !== key || this.requireCurrent(key, saved).checkoutId) throw new Error('Checkout changed during lookup');
         if (result?.found === false && result.checkout == null) {
-          // A delayed original POST and this click must never create two sessions.
+          // The legacy endpoint can now only replay a matching session. A confirmed miss
+          // can move to a server-issued quote key. Never replace an uncertain quoted key.
+          if (input.shippingQuote && !JSON.parse(saved.fingerprint).shippingQuote) return input.shippingQuote.requestKey;
           return saved.requestKey;
         }
         const view = result?.checkout;

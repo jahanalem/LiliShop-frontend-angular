@@ -58,12 +58,13 @@ export class CheckoutShipping {
   readonly restoredStatus$ = this.restored.asObservable();
   private readonly refresh = new BehaviorSubject<void>(undefined);
   private readonly selected = signal<ShippingQuoteView | null>(null);
-  private readonly plan = signal<DeliveryPlan | { kind: 'loading' | 'unavailable' }>({ kind: 'loading' });
+  private readonly plan = signal<DeliveryPlan | { kind: 'loading' }>({ kind: 'loading' });
   readonly address = signal<IAddress | null>(null);
   readonly visited = signal(false);
+  readonly unsupportedDestination = computed(() => this.mode() === 'quoted'
+    && normalizeDeliveryCountryCode(this.address()?.countryCode) !== 'DE');
   readonly cancellableId = signal<string | null>(null);
   readonly mode = computed(() => this.plan().kind);
-  readonly legacy = computed(() => this.mode() === 'legacy');
   readonly saved = computed(() => {
     const plan = this.plan();
     return plan.kind === 'saved' ? plan : null;
@@ -80,7 +81,7 @@ export class CheckoutShipping {
       this.plan.set(plan);
       // Delivery and Payment share one owner-scoped lookup, including after cancellation.
       if (plan.kind === 'saved') this.restored.next(plan.view);
-      if (plan.kind === 'legacy' || plan.kind === 'quoted') this.restored.next(null);
+      if (plan.kind === 'quoted' || plan.kind === 'unavailable') this.restored.next(null);
     });
   }
 
@@ -90,7 +91,7 @@ export class CheckoutShipping {
     const address = this.address();
     if (!basket?.id || !basket.items.length || !address) return null;
     const shipToAddress = destination(address);
-    if (shipToAddress.countryCode !== 'DE' || Object.values(shipToAddress).some(value => !value)) return null;
+    if (this.unsupportedDestination() || Object.values(shipToAddress).some(value => !value)) return null;
 
     const input: ShippingQuoteInput = {
       shipToAddress, service: 'standard', basketId: basket.id, lines: cartLines(basket),
@@ -143,6 +144,7 @@ export class CheckoutShipping {
   isCurrent(input: CheckoutInput, address: IAddress): boolean {
     const current = this.input();
     const basket = this.baskets.getCurrentBasketValue();
+    if (!this.saved() && (!input.shippingQuote || Date.parse(input.shippingQuote.expiresAt) <= Date.now())) return false;
     return !!current && !!basket && this.matches(input, basket, address)
       && current.deliveryMethodId === input.deliveryMethodId
       && current.shippingQuote?.id === input.shippingQuote?.id;

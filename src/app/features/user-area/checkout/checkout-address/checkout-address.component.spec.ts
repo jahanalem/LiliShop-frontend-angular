@@ -53,7 +53,6 @@ describe('CheckoutAddressComponent', () => {
 
         const checkoutModel = signal<CheckoutData>({
             address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '', countryCode: '' },
-            delivery: { deliveryMethod: null },
             payment: { nameOnCard: '' },
         });
         const checkoutForm = TestBed.runInInjectionContext(() => form(checkoutModel));
@@ -108,7 +107,7 @@ describe('Checkout delivery country', () => {
                 provideRouter([]),
                 { provide: AccountService, useValue: { getUserAddress: () => of(address), updateAddress } },
                 { provide: BasketService, useValue: { basket$: of(null), basketTotal$: of(null), getCurrentBasketValue: () => null } },
-                { provide: CheckoutService, useValue: { deliveryPlan: () => of({ kind: 'legacy' }) } },
+                { provide: CheckoutService, useValue: { deliveryPlan: () => of({ kind: 'unavailable' }) } },
                 { provide: ShopCurrencyService, useValue: { currency: signal('eur') } },
                 { provide: CdkStepper, useValue: { next: vi.fn(), previous: vi.fn() } }
             ]

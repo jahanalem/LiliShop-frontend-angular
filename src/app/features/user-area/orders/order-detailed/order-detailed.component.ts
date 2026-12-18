@@ -8,7 +8,9 @@ import { DatePipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { BreadcrumbService } from 'xng-breadcrumb';
 import { ActivatedRoute } from '@angular/router';
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, distinctUntilChanged, EMPTY, map, of, switchMap } from 'rxjs';
 import { IOrder } from 'src/app/shared/models/order';
 import { IInvoice } from 'src/app/shared/models/invoice';
 import { OrdersService } from 'src/app/core/services/orders.service';
@@ -25,9 +27,10 @@ import { TranslationService } from 'src/app/core/i18n/translation.service';
     standalone: true,
   imports: [TranslatePipe, RouterModule, OrderTotalsComponent, BasketSummaryComponent, MatCardModule, MatButtonModule, MatIconModule, DatePipe]
 })
-export class OrderDetailedComponent implements OnInit {
+export class OrderDetailedComponent {
   protected readonly TranslationKeys = TranslationKeys;
 
+  readonly unavailable = signal(false);
   order = signal<IOrder | undefined>(undefined);
   invoice = signal<IInvoice | undefined>(undefined);
 
@@ -38,36 +41,35 @@ export class OrderDetailedComponent implements OnInit {
   private translationService = inject(TranslationService);
 
   constructor() {
-    this.breadcrumbService.set('@OrderDetailed', '');
-  }
-
-  ngOnInit(): void {
-    this.getOrderDetailed();
-  }
-
-  getOrderDetailed(): void {
-    const id = this.activatedRoute?.snapshot?.paramMap.get('id');
-    if (!id) {
-      return;
-    }
-    this.orderService.getOrderDetailed(+id).subscribe({
-      next: (order: IOrder) => {
-        this.order.set(order);
-        this.breadcrumbService.set('@OrderDetailed',
-          this.translationService.translate(TranslationKeys.Orders.DetailCrumb, [order.id, order.status]));
-        this.loadInvoice(order.id);
-      }, error: (error) => {
-        console.log(error);
-      }
-    });
-  }
-
-  /** Paid orders have an invoice; a 204 (unpaid/not yet issued) is expected and shown as "no invoice". */
-  private loadInvoice(orderId: number): void {
-    this.invoiceService.getInvoiceForOrder(orderId).subscribe({
-      next: (invoice) => this.invoice.set(invoice ?? undefined),
-      error: () => this.invoice.set(undefined)
-    });
+    // Route reuse must clear the previous buyer-visible details and cancel both outstanding reads.
+    this.activatedRoute.paramMap.pipe(
+      map(params => Number(params.get('id'))),
+      distinctUntilChanged(),
+      switchMap(id => {
+        this.order.set(undefined);
+        this.invoice.set(undefined);
+        this.unavailable.set(false);
+        this.breadcrumbService.set('@OrderDetailed', '');
+        if (!Number.isSafeInteger(id) || id <= 0) {
+          this.unavailable.set(true);
+          return EMPTY;
+        }
+        return this.orderService.getOrderDetailed(id).pipe(
+          catchError(() => of(null)),
+          switchMap(order => {
+            if (!order || order.id !== id) {
+              this.unavailable.set(true);
+              return EMPTY;
+            }
+            this.order.set(order);
+            this.breadcrumbService.set('@OrderDetailed',
+              this.translationService.translate(TranslationKeys.Orders.DetailCrumb, [order.id, order.status]));
+            return this.invoiceService.getInvoiceForOrder(id).pipe(catchError(() => of(null)));
+          }),
+        );
+      }),
+      takeUntilDestroyed(),
+    ).subscribe(invoice => this.invoice.set(invoice ?? undefined));
   }
 
   downloadInvoicePdf(): void {

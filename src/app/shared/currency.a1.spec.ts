@@ -20,6 +20,7 @@ import { ProductItemComponent } from '../features/user-area/shop/product-item/pr
 import { AppComponent } from '../app.component';
 import { BasketComponent } from '../features/user-area/basket/basket.component';
 import { CheckoutDeliveryComponent } from '../features/user-area/checkout/checkout-delivery/checkout-delivery.component';
+import { CheckoutShipping } from '../features/user-area/checkout/checkout-shipping';
 import { CheckoutService } from '../core/services/checkout.service';
 import { AccountService } from '../core/services/account.service';
 import { CdkStepper } from '@angular/cdk/stepper';
@@ -77,10 +78,10 @@ async function setup(locale = 'en', currency: unknown = 'eur', orders: any[] = [
         basketTotal$: of({ shipping: 0, subtotal: 59.8, total: 59.8 })
       } },
       { provide: AccountService, useValue: { isLoggedIn: () => true } },
-      { provide: CheckoutService, useValue: { getDeliveryMethods: () => of([
-        { id: 1, shortName: 'Standard', price: 4.9, description: 'Test shipping' },
-        { id: 2, shortName: 'Free', price: 0, description: 'Test free shipping' }
-      ]) } },
+      { provide: CheckoutService, useValue: {} },
+      { provide: CheckoutShipping, useValue: {
+        saved: () => null, input: () => null, state: () => ({ kind: 'ready', quote: { shipping: 4.9, currency: 'eur' } })
+      } },
       { provide: CdkStepper, useValue: { next: vi.fn(), previous: vi.fn() } },
       { provide: ProductAttributeService, useValue: { getAllAttributes: () => of([]) } },
       { provide: ProductVariantService, useValue: { getVariants: () => of([{
@@ -102,7 +103,9 @@ async function setup(locale = 'en', currency: unknown = 'eur', orders: any[] = [
         snapshot: { paramMap: { get: () => '-1' } }, paramMap: of(convertToParamMap({ id: '0' }))
       } }
     ]
-  }).compileComponents();
+  }).overrideComponent(OrderDetailedComponent, { add: { providers: [
+    { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: String(savedOrder.id) })) } }
+  ] } }).compileComponents();
   http = TestBed.inject(HttpTestingController);
   for (const request of http.match(`${environment.apiUrl}languages`)) {
     request.flush(['en', 'de', 'fa'].map(code => ({
@@ -262,20 +265,19 @@ describe('A1 currency regression: real consuming views', () => {
     expect(text(fixture)).not.toContain('EUR');
   });
 
-  it('uses shop EUR for current basket lines, subtotal, zero shipping and total', async () => {
+  it('shows the basket subtotal without implying shipping is free before quoting', async () => {
     await setup('de');
     const fixture = await render(BasketComponent);
     expect(text(fixture, '.cart-item .price')).toBe(expectedMoney(29.9, 'EUR', 'de'));
     const totals = [...fixture.nativeElement.querySelectorAll('app-order-totals strong')].map((n: any) => clean(n.textContent));
-    expect(totals).toEqual([59.8, 0, 59.8].map(amount => expectedMoney(amount, 'EUR', 'de')));
+    expect(totals).toEqual([expectedMoney(59.8, 'EUR', 'de')]);
+    expect(text(fixture)).toContain('OrderTotals.PendingQuote');
   });
 
-  it('labels both paid and free checkout delivery offers in the current shop currency', async () => {
+  it('labels standard delivery with the quote currency rather than the shop currency', async () => {
     await setup('en', 'gbp');
-    const delivery = Object.assign(() => ({ invalid: () => false }), { deliveryMethod: () => ({ value: () => 1 }) });
-    const fixture = await render(CheckoutDeliveryComponent, { checkoutForm: { delivery } });
-    const offers = [...fixture.nativeElement.querySelectorAll('.delivery-option strong')].map((n: any) => clean(n.textContent));
-    expect(offers).toEqual([`Standard - ${expectedMoney(4.9, 'GBP', 'en')}`, `Free - ${expectedMoney(0, 'GBP', 'en')}`]);
+    const fixture = await render(CheckoutDeliveryComponent);
+    expect(text(fixture, 'app-checkout-shipping-quote [role=status]')).toBe(expectedMoney(4.9, 'EUR', 'en'));
   });
 
   it('uses the configured code for bulk and per-variant price inputs without changing their amounts', async () => {

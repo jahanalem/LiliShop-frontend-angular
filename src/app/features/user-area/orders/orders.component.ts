@@ -26,10 +26,12 @@ export class OrdersComponent implements OnInit {
   protected readonly TranslationKeys = TranslationKeys;
 
   orders = signal<IOrder[]>([]);
-  displayedColumns: string[] = ['orderId', 'date', 'total', 'status', 'action'];
+  displayedColumns: string[] = ['orderId', 'date', 'total', 'status', 'shipping', 'action'];
   private orderService = inject(OrdersService);
 
-  constructor() { }
+  shippingLabel(status: IOrder['shippingStatus']): string {
+    return TranslationKeys.Orders[status ?? 'HistoryUnavailable'];
+  }
 
   ngOnInit(): void {
     this.getOrders();

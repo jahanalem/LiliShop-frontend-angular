@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { CdkStepper } from '@angular/cdk/stepper';
 import { Subject, of } from 'rxjs';
 import { Router } from '@angular/router';
+import { CheckoutShipping } from '../checkout-shipping';
 import { CheckoutPaymentComponent } from './checkout-payment.component';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
@@ -15,6 +16,7 @@ describe('durable checkout sequencing regression', () => {
     const pending = new Subject<any>();
     const basket = { id: 'checkout-test', clientSecret: 'synthetic-secret', items: [{id: 1, productVariantId: 1, quantity: 2}] };
     TestBed.configureTestingModule({providers: [
+      {provide: CheckoutShipping, useValue: { input: () => ({ deliveryMethodId: 1 }), isCurrent: () => true }},
       {provide: CdkStepper, useValue: {next: vi.fn(), previous: vi.fn()}},
       {provide: BasketService, useValue: {getCurrentBasketValue: () => basket, deleteBasket: () => of(true)}},
       {provide: CheckoutService, useValue: {createOrder: () => pending, prepareCheckout: () => pending}},
@@ -26,7 +28,6 @@ describe('durable checkout sequencing regression', () => {
     const fixture = TestBed.createComponent(CheckoutPaymentComponent);
     fixture.componentRef.setInput('checkoutForm', {
       address: () => ({value: () => ({firstName:'Test',lastName:'Buyer',street:'Test',city:'Test',state:'Test',zipCode:'10000'})}),
-      delivery: {deliveryMethod: () => ({value: () => 1})},
       payment: Object.assign(() => ({invalid: () => false}), {nameOnCard: () => ({value: () => 'Test'})})
     });
     const confirm = vi.fn().mockResolvedValue({error: {message:'Synthetic decline'}});

@@ -8,7 +8,7 @@
 
     @if(basketTotals(); as basketT)
     {
-      <app-order-totals [currency]="shopCurrency.currency()" [shippingPrice]="basketT.shipping" [subtotal]="basketT.subtotal" [total]="basketT.total">
+      <app-order-totals [currency]="shopCurrency.currency()" [subtotal]="basketT.subtotal" [pendingQuote]="true">
       </app-order-totals>
     }
 

@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { errorInterceptor } from 'src/app/core/interceptors/error.interceptor';
@@ -8,6 +8,7 @@ import { AccountService } from 'src/app/core/services/account.service';
 import { CdkStepper } from '@angular/cdk/stepper';
 import { Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { CheckoutShipping } from '../checkout-shipping';
 import { CheckoutPaymentComponent } from './checkout-payment.component';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { BasketService } from 'src/app/core/services/basket.service';
@@ -30,6 +31,17 @@ describe('rendered A4 payment states',()=>{
         {provide:ErrorService,useValue:{handleError:vi.fn()}},
         {provide:AccountService,useValue:{currentUser$:of({id:1,email:'buyer@example.test',token:'synthetic'})}}]
         : [{provide:CheckoutService,useValue:service}]),
+      {provide:CheckoutShipping, useFactory: () => ({
+        restoredStatus$: inject(CheckoutService).retainedStatus(), cancellableId: signal(null),
+        isCurrent: () => true, remember: vi.fn(), reloadPlan: vi.fn(),
+        input: () => ({
+          basketId:'basket', deliveryMethodId:1,
+          shipToAddress:{firstName:'Test',lastName:'Buyer',street:'Test',city:'Test',state:'Test',zipCode:'10000',countryCode:'DE'},
+          lines:[{productId:40,productVariantId:41,quantity:1},{productId:36,productVariantId:37,quantity:1}],
+          shippingQuote:{id:'quote',requestKey:'quote-key',deliveryMethodId:1,service:'standard',
+            ruleVersion:'synthetic',currency:'eur',subtotal:7600,shipping:5,total:7605}
+        })
+      })},
       {provide:BasketService,useValue:{getCurrentBasketValue:()=>({id:'basket',items:useHttp
         ? [{id:40,productVariantId:41,quantity:1},{id:36,productVariantId:37,quantity:1}]
         : [{id:1,productVariantId:2,quantity:2}]})}},
@@ -38,7 +50,7 @@ describe('rendered A4 payment states',()=>{
     TestBed.overrideComponent(CheckoutPaymentComponent,{remove:{imports:[TextInputComponent]},add:{imports:[TextFieldStub]}});
     const fixture=TestBed.createComponent(CheckoutPaymentComponent);
     fixture.componentRef.setInput('checkoutForm',{address:()=>({value:()=>({firstName:'Test',lastName:'Buyer',street:'Test',city:'Test',state:'Test',zipCode:'10000'})}),
-      delivery:{deliveryMethod:()=>({value:()=>1})},payment:Object.assign(()=>({invalid:()=>false}),{nameOnCard:()=>({value:()=> 'Test'})})});
+      payment:Object.assign(()=>({invalid:()=>false}),{nameOnCard:()=>({value:()=> 'Test'})})});
     fixture.detectChanges();const component=fixture.componentInstance;
     component.cardNumberValid.set(true);component.cardExpiryValid.set(true);component.cardCvcValid.set(true);fixture.detectChanges();
     return {fixture,component,service,router};
@@ -160,8 +172,8 @@ describe('rendered A4 payment states',()=>{
       await vi.advanceTimersByTimeAsync(0);
       const submission = component.submitOrder();
       await vi.advanceTimersByTimeAsync(0);
-      const start = http.expectOne(r => r.url.endsWith('/checkout'));
-      expect(start.request.body.lines).toHaveLength(2);
+      const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+      expect(start.request.body.purchase.lines).toHaveLength(2);
       start.flush({code:'checkout_paused'}, {status:503, statusText:'Service Unavailable'});
       await submission;
       fixture.detectChanges();
@@ -181,7 +193,7 @@ describe('rendered A4 payment states',()=>{
       expect(component.isActivatedSubmitButton()).toBe(false);
       expect(component.cardNumber!.mount).toHaveBeenCalledOnce();
       expect(component.cardNumber!.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:false}));
-      expect(JSON.parse(localStorage.getItem(key)!).requestKey).toBe(start.request.body.requestKey);
+      expect(JSON.parse(localStorage.getItem(key)!).requestKey).toBe(start.request.body.purchase.requestKey);
       expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
       http.verify();
     } finally { fixture.destroy(); localStorage.removeItem(key); }
@@ -369,11 +381,12 @@ describe('rendered A4 payment states',()=>{
       expect(lookup.request.body).toEqual({...original, requestKey:'old-key'});
       lookup.flush({found:false});
       await vi.advanceTimersByTimeAsync(0);
-      const start = http.expectOne(r => r.url.endsWith('/checkout'));
-      expect(start.request.body.lines).toEqual([
+      const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+      expect(start.request.body.purchase.requestKey).toBe('quote-key');
+      expect(start.request.body.purchase.lines).toEqual([
         {productId:36,productVariantId:37,quantity:1}, {productId:40,productVariantId:41,quantity:1}
       ]);
-      const checkout = {...ready, id:'coats', subtotal:7600, shipping:5, total:7605};
+      const checkout = {...ready, id:'coats', shippingQuoteId:'quote', subtotal:7600, shipping:5, total:7605};
       start.flush(checkout);
       await vi.advanceTimersByTimeAsync(0);
       http.expectOne(r => r.url.endsWith('/checkout/coats/confirmation')).flush({checkout, clientSecret:'synthetic'});

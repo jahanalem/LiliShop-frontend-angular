@@ -9,6 +9,34 @@
     [total]="orderDetails.total">
   </app-order-totals>
 
+  @let text = TranslationKeys.Orders;
+  <mat-card class="shipping-progress">
+    <mat-card-header>
+      <mat-card-title>{{ text.Shipping | translate }}</mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      <p role="status">{{ text[orderDetails.shippingStatus ?? 'HistoryUnavailable'] | translate }}</p>
+      @for (parcel of orderDetails.parcels; track $index) {
+        <section>
+          <h3>{{ text.Parcel | translate }} {{ $index + 1 }}</h3>
+          <p>{{ text.DispatchedAt | translate }} · {{ parcel.dispatchedAt | date:'medium' }}</p>
+          <p>{{ text.Carrier | translate }} · <bdi>{{ parcel.carrier }}</bdi></p>
+          @if (parcel.trackingNumber) {
+            <p>{{ text.TrackingNumber | translate }} · <bdi>{{ parcel.trackingNumber }}</bdi></p>
+          }
+          <ul>
+            @for (item of parcel.items; track $index) {
+              <li>{{ item.quantity }} × <bdi>{{ item.productName }}</bdi>
+                @if (item.variantDescription) { · <bdi>{{ item.variantDescription }}</bdi> }
+                @if (item.sku) { · <bdi>{{ item.sku }}</bdi> }
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </mat-card-content>
+  </mat-card>
+
   <!-- Invoice (present once the order is paid and its invoice is issued) -->
   @if (invoice(); as inv) {
     <div class="invoice-info">
@@ -49,4 +77,6 @@
     </mat-card>
   </div>
 </div>
+} @else if (unavailable()) {
+  <p role="alert">{{ TranslationKeys.Orders.OrderUnavailable | translate }}</p>
 }

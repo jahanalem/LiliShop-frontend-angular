@@ -8,6 +8,18 @@
   margin-bottom: 16px;
 }
 
+.shipping-progress {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+
+  section {
+    border-block-start: 1px solid var(--ls-border);
+    padding-block: .75rem;
+  }
+
+  p, h3, ul { margin-block: .5rem; }
+}
+
 .address-list {
   list-style: none;
   padding: 0;

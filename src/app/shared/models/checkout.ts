@@ -33,7 +33,7 @@ export interface ShippingQuoteView {
   expiresAt: string;
 }
 export type DeliveryPlan =
-  | { kind: 'legacy' | 'quoted' }
+  | { kind: 'unavailable' | 'quoted' }
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
 export interface CheckoutView {

@@ -32,11 +32,13 @@ export class CheckoutReviewComponent implements OnInit, OnDestroy {
 
   appStepper = input.required<CdkStepper>();
   basket     = signal<IBasket | null>(null);
-  readonly shipping = inject(CheckoutShipping, { optional: true });
+  readonly shipping = inject(CheckoutShipping);
   readonly reviewItems = computed(() => {
     const items = this.basket()?.items ?? [];
-    const quote = this.shipping?.input()?.shippingQuote;
-    if (!quote) return this.shipping && !this.shipping.legacy() && !this.shipping.input() ? [] : items;
+    const input = this.shipping.input();
+    if (!input) return [];
+    const quote = input.shippingQuote;
+    if (!quote) return items; // A restored legacy checkout has no quote lines.
     return items.flatMap(item => {
       const line = quote.lines.find(l => l.productId === item.id &&
         (item.productVariantId == null || item.productVariantId === l.variantId));
@@ -68,7 +70,7 @@ export class CheckoutReviewComponent implements OnInit, OnDestroy {
     this.accountService.getCurrentUser().subscribe(() => {
       this.accountService.currentUser$.pipe(take(1)).subscribe((user: IUser | null) => {
         if (user?.emailConfirmed) {
-          if (!this.shipping || this.shipping.legacy() || this.shipping.input()) this.appStepper()?.next();
+          if (this.shipping.input()) this.appStepper()?.next();
         } else {
           const dialogData: IDialogData = {
             content: this.translationService.translate(TranslationKeys.Checkout.EmailConfirmContent),

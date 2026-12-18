@@ -1,5 +1,5 @@
 @if(basket(); as basket){
-<app-basket-summary [currency]="shipping?.amounts()?.currency ?? shopCurrency.currency()"
+<app-basket-summary [currency]="shipping.amounts()?.currency ?? shopCurrency.currency()"
     [isBasket]="false"
     [items]="reviewItems()">
 </app-basket-summary>
@@ -8,7 +8,7 @@
   <button mat-stroked-button color="primary" cdkStepperPrevious>
     <mat-icon>arrow_back</mat-icon> {{ TranslationKeys.Checkout.BackToDelivery | translate }}
   </button>
-  <button mat-raised-button color="primary" [disabled]="shipping && !shipping.legacy() && !shipping.input()" (click)="createPaymentIntent()">
+  <button mat-raised-button color="primary" [disabled]="!shipping.input()" (click)="createPaymentIntent()">
     {{ TranslationKeys.Checkout.GoToPayment | translate }} <mat-icon>arrow_forward</mat-icon>
   </button>
 </div>

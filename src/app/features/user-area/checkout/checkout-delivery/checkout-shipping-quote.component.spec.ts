@@ -125,23 +125,34 @@ describe('Shipping quote on the checkout Delivery step', () => {
     http.verify();
   });
 
-  it('shows only legacy options when the server explicitly selects legacy checkout', () => {
+  it('blocks disabled quoting even with a legacy method and price in the basket', async () => {
     openDelivery(false);
-    http.expectOne(r => r.url.endsWith('/orders/deliveryMethods')).flush([
-      { id: 1, shortName: 'Existing option', deliveryTime: 'Test', description: 'Test', price: 8.5 },
-    ]);
+    expect(status()).toBe(text.DeliveryUnavailable);
+    expect(host.querySelector('mat-radio-group')).toBeNull();
+    expect(host.textContent).not.toContain('8.50');
+    expect(review().disabled).toBe(true);
+    stepper.next();
     synchronize();
-    expect(host.querySelector('app-checkout-shipping-quote')).toBeNull();
-    expect(host.querySelector('app-order-totals')?.textContent).toContain('$8.50');
-    expect(review().disabled).toBe(false);
-    http.expectNone(quoteUrl);
+    expect(stepper.selectedIndex).toBe(1);
+    const payment = fixture.debugElement.query(By.directive(CheckoutPaymentComponent)).componentInstance;
+    await payment.submitOrder();
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+    http.expectNone(r => r.url.endsWith('/orders/deliveryMethods') || r.method === 'POST');
+    checkAgain().click();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
+    synchronize();
+    request().flush(ready);
+    synchronize();
+    expect(review().disabled).toBe(true);
+    expect(status()).toContain('€6.25');
   });
 
   it('blocks new checkout on a failed mode lookup', () => {
     http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).error(new ProgressEvent('offline'));
     stepper.selectedIndex = 1;
     synchronize();
-    expect(status()).toBe(text.Unavailable);
+    expect(status()).toBe(text.DeliveryUnavailable);
     expect(review().disabled).toBe(true);
     expect(host.textContent).not.toContain('8.50');
   });
@@ -194,7 +205,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     openDelivery();
     request().flush({ code: 'shipping_quotes_unavailable' }, { status: 503, statusText: 'Service Unavailable' });
     synchronize();
-    expect(status()).toBe(text.Unavailable);
+    expect(status()).toBe(text.DeliveryUnavailable);
     expect(review().disabled).toBe(true);
     expect(handleError).not.toHaveBeenCalled();
     checkAgain().click();
@@ -213,7 +224,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     if (change === 'additional') lines.push({ ...lines[1], productId: 3, variantId: 33 });
     request().flush({ ...ready, lines, shipping: change === 'precision' ? 6.251 : ready.shipping });
     synchronize();
-    expect(status()).toBe(text.Unavailable);
+    expect(status()).toBe(text.DeliveryUnavailable);
     expect(review().disabled).toBe(true);
     expect(host.querySelector('app-order-totals')?.textContent).not.toContain('8.50');
   });
@@ -327,27 +338,49 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(localStorage.getItem('lilishop.checkout.v1:1')).not.toContain('synthetic-only');
   });
 
-  it('requires a new review after the server explicitly rejects a stale legacy page at cutover', async () => {
-    openDelivery(false);
-    http.expectOne(r => r.url.endsWith('/orders/deliveryMethods')).flush([
-      { id: 1, shortName: 'Existing option', deliveryTime: 'Test', description: 'Test', price: 8.5 },
-    ]);
-    synchronize();
-    const payment = openPayment();
+  it('requires a new review when the server rejects an expired quote during submission', async () => {
+    const payment = acceptAndReview();
     const submission = payment.submitOrder();
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout')).flush({ code: 'shipping_quote_required' },
-      { status: 409, statusText: 'Conflict' });
+    http.expectOne(r => r.url.endsWith('/checkout/quoted')).flush({ code: 'shipping_quote_expired' },
+      { status: 410, statusText: 'Gone' });
     await submission;
     await vi.advanceTimersByTimeAsync(0);
     expect(localStorage.getItem('lilishop.checkout.v1:1')).toBeNull();
     http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
     synchronize();
-    request().flush(ready);
+    request().flush({ ...ready, id: 'new-price' });
     synchronize();
     expect(review().disabled).toBe(true);
     expect(payment.isActivatedSubmitButton()).toBe(true);
     expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
+  it('resumes a matching legacy purchase at its saved price without consulting the current rollout', async () => {
+    openDelivery();
+    const pending = request();
+    const original = { basketId: initialBasket.id, deliveryMethodId: 1, shipToAddress: address, lines: pending.request.body.lines };
+    localStorage.setItem('lilishop.checkout.v1:1', JSON.stringify({
+      requestKey: 'old-key', fingerprint: JSON.stringify(original), checkoutId: 'legacy',
+    }));
+    fixture.componentInstance.shipping.reloadPlan();
+    await vi.advanceTimersByTimeAsync(0);
+    const legacy = { ...checkout, shippingQuoteId: undefined, id: 'legacy', shipping: 8.5, total: 92.5 };
+    http.expectOne(r => r.url.endsWith('/checkout/legacy')).flush(legacy);
+    synchronize();
+    expect(status()).toContain('€8.50');
+    expect(review().disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    http.expectOne(r => r.url.endsWith('/checkout/legacy')).flush(legacy);
+    const payment = openPayment();
+    const submission = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/legacy/resume')).flush(legacy);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/legacy/confirmation')).flush({ checkout: legacy, clientSecret: 'synthetic-only' });
+    await submission;
+    expect(confirmCardPayment).toHaveBeenCalledOnce();
+    http.expectNone(r => r.url.endsWith('/checkout/shipping-mode') || r.url.endsWith('/checkout/quoted'));
   });
 
   it('restores a legacy checkout and stops polling after cancellation from Delivery', async () => {
@@ -422,7 +455,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
   it.each(['', 'AT'])('blocks quoted delivery for unsupported or missing country %j', countryCode => {
     fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, countryCode } }));
     openDelivery();
-    expect(status()).toBe(text.Unavailable);
+    expect(status()).toBe(text.Destination);
     http.expectNone(quoteUrl);
     expect(review().disabled).toBe(true);
   });

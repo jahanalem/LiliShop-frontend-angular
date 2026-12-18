@@ -10,7 +10,6 @@ import { BasketService } from 'src/app/core/services/basket.service';
 import { IAddress } from 'src/app/shared/models/address';
 import { isValidDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 import { IBasketTotals } from 'src/app/shared/models/basket';
-import { IDeliveryMethod } from 'src/app/shared/models/deliveryMethod';
 import { MatStepperModule } from '@angular/material/stepper';
 
 import { CheckoutShipping } from './checkout-shipping';
@@ -34,7 +33,6 @@ export interface CheckoutAddress {
 
 export interface CheckoutData {
   address: CheckoutAddress;
-  delivery: { deliveryMethod: number | null };
   payment: { nameOnCard: string };
 }
 
@@ -61,7 +59,6 @@ export class CheckoutComponent implements OnInit {
   // The whole checkout is one signal model; its shape is the form's shape.
   readonly checkoutModel = signal<CheckoutData>({
     address: { firstName: '', lastName: '', street: '', city: '', state: '', zipCode: '', countryCode: '' },
-    delivery: { deliveryMethod: null },
     payment: { nameOnCard: '' },
   });
 
@@ -77,10 +74,6 @@ export class CheckoutComponent implements OnInit {
     validate(path.address.countryCode, ({ value }) => isValidDeliveryCountryCode(value()) ? null : {
       kind: 'countryCode',
       message: this.translationService.translate(TranslationKeys.Checkout.InvalidCountryCode)
-    });
-
-    required(path.delivery.deliveryMethod, {
-      message: () => this.translationService.translate(TranslationKeys.Checkout.ChooseDelivery),
     });
 
     required(path.payment.nameOnCard, { message: this.requiredMessage(TranslationKeys.Checkout.NameOnCard) });
@@ -99,7 +92,6 @@ export class CheckoutComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadUserAddress();
-    this.loadDeliveryMethodValue();
     this.basketService.basketTotal$.subscribe((totals) => this.basketTotals.set(totals));
   }
 
@@ -132,23 +124,6 @@ export class CheckoutComponent implements OnInit {
       .subscribe();
   }
 
-  private loadDeliveryMethodValue(): void {
-    const basket = this.basketService.getCurrentBasketValue();
-    if (basket?.deliveryMethodId != null) {
-      this.checkoutModel.update((m) => ({
-        ...m,
-        delivery: { deliveryMethod: basket.deliveryMethodId! },
-      }));
-    }
-  }
-
-  /** Called by the delivery child; the parent owns the model and writes the choice. */
-  onDeliveryMethodSelected(method: IDeliveryMethod): void {
-    this.checkoutModel.update((m) => ({
-      ...m,
-      delivery: { deliveryMethod: method.id },
-    }));
-  }
 }
 
 /**

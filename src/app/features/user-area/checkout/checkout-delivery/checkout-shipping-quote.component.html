@@ -12,12 +12,14 @@
       @if (cancelFailed()) { <p role="alert">{{ text.Unavailable | translate }}</p> }
     }
   } @else {
-    <h4 id="shipping-quote-title">{{ text.Title | translate }}</h4>
+    <h4 id="shipping-quote-title">{{ text.StandardDelivery | translate }}</h4>
     @let current = shipping.state();
     <p role="status">
       @switch (current.kind) {
         @case ('loading') { {{ text.Loading | translate }} }
-        @case ('unavailable') { {{ text.Unavailable | translate }} }
+        @case ('unavailable') {
+          {{ (shipping.unsupportedDestination() ? text.Destination : text.DeliveryUnavailable) | translate }}
+        }
         @case ('expired') { {{ text.Expired | translate }} }
         @case ('ready') {
           @if (current.quote.shipping === 0) {
