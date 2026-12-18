@@ -45,6 +45,7 @@
             <th scope="col">{{ 'ParcelAllocated' | opsText }}</th>
             <th scope="col">{{ 'ParcelAvailable' | opsText }}</th>
             <th scope="col">{{ 'DraftParcels' | opsText }}</th>
+            <th scope="col">{{ 'PackedParcels' | opsText }}</th>
           </tr></thead>
           <tbody>
             @for (row of current.data; track row.orderId) {
@@ -65,7 +66,7 @@
                   <small><bdi>{{ row.service ?? ('NotRecorded' | opsText) }}</bdi></small>
                 </td>
                 <td>{{ row.purchased }}</td><td>{{ row.fulfilled }}</td><td>{{ row.allocated }}</td>
-                <td>{{ row.available ?? ('Unavailable' | opsText) }}</td><td>{{ row.draftCount }}</td>
+                <td>{{ row.available ?? ('Unavailable' | opsText) }}</td><td>{{ row.draftCount }}</td><td>{{ row.packedCount }}</td>
               </tr>
             }
           </tbody>

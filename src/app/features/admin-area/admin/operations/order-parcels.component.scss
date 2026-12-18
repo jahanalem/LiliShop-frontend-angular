@@ -16,7 +16,9 @@ summary { cursor: pointer; font-weight: 600; }
 p, td { overflow-wrap: anywhere; }
 td small { display: block; color: var(--ls-text-soft); }
 table { min-width: 640px; }
-input[type=number] {
+.packing { flex-basis: 100%; }
+.parcel bdi { overflow-wrap: anywhere; }
+td input[type=number] {
   width: 5.5rem;
   color: inherit;
   background: var(--ls-surface);

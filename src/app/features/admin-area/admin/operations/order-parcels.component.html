@@ -11,7 +11,7 @@
   }
 
   @if (plan(); as current) {
-    @let creating = canCreate(current) && !voiding();
+    @let creating = canCreate(current) && !voiding() && !packing();
     <div class="parcel-info">
       @if (current.countryCode) { <span>{{ 'Destination' | opsText }} · <bdi>{{ current.countryCode }}</bdi></span> }
       @if (current.service) { <span>{{ 'Service' | opsText }} · <bdi>{{ current.service }}</bdi></span> }
@@ -21,9 +21,18 @@
     @if (current.blockReason) {
       <p role="status">{{ current.blockReason | opsText }}</p>
     } @else {
+      @if (current.packingBlockReason) {
+        <p class="notice" role="status">{{ current.packingBlockReason | opsText }}</p>
+      }
       @if (creating) {
+        @if (!current.packingBlockReason) {
+          <button mat-flat-button type="button" [disabled]="busy() || !!retry()" (click)="createRemaining()">
+            {{ 'CreateRemaining' | opsText }}
+          </button>
+        }
+        <h3>{{ 'ManualAllocation' | opsText }}</h3>
         <p class="muted">{{ 'ParcelHelp' | opsText }}</p>
-      } @else if (!voiding()) {
+      } @else if (!voiding() && !packing()) {
         <p role="status">{{ 'ParcelFullyAllocated' | opsText }}</p>
       }
       <div class="table-scroll">
@@ -88,10 +97,55 @@
             <span class="parcel-item">{{ 'ParcelLine' | opsText }} #{{ item.orderItemId }} × {{ item.quantity }}</span>
           }
         </div>
-        @if (parcel.state === 'Draft' && !current.blockReason && !voiding()) {
-          <button mat-stroked-button type="button" [disabled]="busy() || !!retry()" (click)="resetForm(parcel.id)">
-            {{ 'VoidDraft' | opsText }}
-          </button>
+        @if (parcel.state === 'Packed') {
+          @for (entry of current.history; track entry.revision) {
+            @if (entry.shipmentId === parcel.id && entry.action === 'Packed') {
+              <div>
+                <strong>{{ entry.packedWeightGrams }} g</strong>
+                @if (entry.packaging) { · <bdi>{{ entry.packaging }}</bdi> }
+                <p class="muted">{{ 'Actor' | opsText }} #{{ entry.actorId }} · {{ time(entry.createdAt) }} UTC</p>
+              </div>
+            }
+          }
+        }
+        @if (parcel.state === 'Draft' && !current.blockReason && !voiding() && !packing()) {
+          <div class="actions">
+            @if (!current.packingBlockReason) {
+              <button mat-flat-button type="button" [disabled]="busy() || !!retry()" (click)="startPacking(parcel.id)">
+                {{ 'PackParcel' | opsText }}
+              </button>
+            }
+            <button mat-stroked-button type="button" [disabled]="busy() || !!retry()" (click)="resetForm(parcel.id)">
+              {{ 'VoidDraft' | opsText }}
+            </button>
+          </div>
+        }
+        @if (packing() === parcel.id) {
+          <div class="packing">
+            <p>{{ 'PackingHelp' | opsText }}</p>
+            @if (current.maxPackedWeightGrams) {
+              <p>{{ 'PackingLimit' | opsText }} · {{ current.maxPackedWeightGrams }} g</p>
+            }
+            <div class="parcel-form">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ 'PackedWeight' | opsText }}</mat-label>
+                <input matInput type="number" min="1" step="1" required [max]="current.maxPackedWeightGrams ?? 2147483647"
+                  [(ngModel)]="weight" [disabled]="busy() || !!retry()" />
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ 'Packaging' | opsText }}</mat-label>
+                <input matInput type="text" maxlength="120" [(ngModel)]="packaging" [disabled]="busy() || !!retry()" />
+              </mat-form-field>
+              <button mat-flat-button type="button" [disabled]="busy() || !!retry() || !validWeight(current)"
+                (click)="confirmPacking()">{{ 'ConfirmPacking' | opsText }}</button>
+              @if (!retry()) {
+                <button mat-button type="button" [disabled]="busy()" (click)="resetForm()">{{ 'CancelPacking' | opsText }}</button>
+              }
+            </div>
+            @if (weight !== null && !validWeight(current)) {
+              <p role="alert">{{ 'InvalidWeight' | opsText }}</p>
+            }
+          </div>
         }
       </article>
     }
@@ -100,7 +154,7 @@
         <summary>{{ 'ParcelHistory' | opsText }} ({{ current.history.length }})</summary>
         @for (entry of current.history; track entry.revision) {
           <p>
-            <strong>#{{ entry.revision }} · {{ (entry.action === 'Created' ? 'ParcelCreated' : 'ParcelVoided') | opsText }}</strong>
+            <strong>#{{ entry.revision }} · {{ ('Parcel' + entry.action) | opsText }}</strong>
             <br /><bdi>{{ entry.shipmentId }}</bdi> · {{ 'Revision' | opsText }} {{ entry.shipmentRevision }}
             <br />{{ 'Actor' | opsText }} #{{ entry.actorId }} · {{ time(entry.createdAt) }} UTC
             <br /><bdi>{{ entry.reason }}</bdi>

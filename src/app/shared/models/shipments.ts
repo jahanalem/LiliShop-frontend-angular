@@ -3,9 +3,17 @@ export interface ShipmentQuantity {
   quantity: number;
 }
 
-export interface ShipmentCommand {
+interface ParcelIdentity {
   commandId: string;
   expectedRevision: number;
+}
+
+export type ParcelRequest =
+  | { kind: 'remaining'; command: ParcelIdentity }
+  | { kind: 'pack'; parcel: string; command: ParcelIdentity & { packedWeightGrams: number; packaging: string | null } }
+  | { kind: 'manual'; parcel: string | null; command: ShipmentCommand };
+
+export interface ShipmentCommand extends ParcelIdentity {
   reason: string;
   items: ShipmentQuantity[];
 }
@@ -14,7 +22,9 @@ export interface ShipmentAction {
   commandId: string;
   actorId: number;
   shipmentId: string;
-  action: 'Created' | 'Voided';
+  action: 'Created' | 'Voided' | 'Packed';
+  packedWeightGrams: number | null;
+  packaging: string | null;
   reason: string;
   revision: number;
   shipmentRevision: number;
@@ -33,7 +43,7 @@ export interface ShipmentLine {
 
 export interface ShipmentDetail {
   id: string;
-  state: 'Draft' | 'Voided';
+  state: 'Draft' | 'Voided' | 'Packed';
   revision: number;
   service: string;
   createdAt: string;
@@ -51,4 +61,6 @@ export interface ShipmentPlan {
   lines: ShipmentLine[];
   parcels: ShipmentDetail[];
   history: ShipmentAction[];
+  packingBlockReason: string | null;
+  maxPackedWeightGrams: number | null;
 }

@@ -5,7 +5,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { Subscription } from 'rxjs';
 import { OperationsService } from 'src/app/core/services/operations.service';
-import { ShipmentCommand, ShipmentPlan } from 'src/app/shared/models/shipments';
+import { ParcelRequest, ShipmentPlan } from 'src/app/shared/models/shipments';
 import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsTextPipe } from './operations-ui';
 
 @Component({
@@ -26,7 +26,10 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
   readonly message = signal('');
   readonly error = signal('');
   readonly voiding = signal<string | null>(null);
-  readonly retry = signal<ShipmentCommand | null>(null);
+  readonly retry = signal<ParcelRequest | null>(null);
+  readonly packing = signal<string | null>(null);
+  weight: number | null = null;
+  packaging = '';
   quantities: Record<number, number | null> = {};
   reason = '';
 
@@ -63,6 +66,9 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     this.reason = '';
     this.quantities = {};
     this.voiding.set(parcel);
+    this.packing.set(null);
+    this.weight = null;
+    this.packaging = '';
     this.retry.set(null);
     this.error.set('');
     this.message.set('');
@@ -70,6 +76,34 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
 
   canCreate(plan: ShipmentPlan): boolean {
     return !plan.blockReason && plan.lines.some(line => line.available > 0);
+  }
+
+  createRemaining(): void {
+    const plan = this.plan();
+    if (!plan || !this.canCreate(plan) || plan.packingBlockReason || this.busy() || this.retry()) return;
+    this.send({ kind: 'remaining', command: { commandId: crypto.randomUUID(), expectedRevision: plan.revision } });
+  }
+
+  startPacking(id: string): void {
+    this.resetForm();
+    this.packing.set(id);
+  }
+
+  validWeight(plan: ShipmentPlan): boolean {
+    return this.weight != null && Number.isSafeInteger(this.weight) && this.weight > 0
+      && this.weight <= (plan.maxPackedWeightGrams ?? 2147483647);
+  }
+
+  confirmPacking(): void {
+    const plan = this.plan();
+    const parcel = this.packing();
+    if (!plan || !parcel || plan.blockReason || plan.packingBlockReason || this.busy() || this.retry()
+        || !this.validWeight(plan) || this.packaging.trim().length > 120
+        || !plan.parcels.some(p => p.id === parcel && p.state === 'Draft')) return;
+    this.send({ kind: 'pack', parcel, command: {
+      commandId: crypto.randomUUID(), expectedRevision: plan.revision,
+      packedWeightGrams: this.weight!, packaging: this.packaging.trim() || null,
+    } });
   }
 
   canSubmit(): boolean {
@@ -95,12 +129,12 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
       const quantity = this.quantities[line.orderItemId];
       return quantity == null ? [] : [{ orderItemId: line.orderItemId, quantity }];
     });
-    this.send({
+    this.send({ kind: 'manual', parcel: this.voiding(), command: {
       commandId: crypto.randomUUID(),
       expectedRevision: plan.revision,
       reason: this.reason.trim(),
       items: this.voiding() ? [] : items,
-    });
+    } });
   }
 
   retryCommand(): void {
@@ -108,19 +142,21 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     if (command && !this.busy()) this.send(command);
   }
 
-  private send(command: ShipmentCommand): void {
-    const parcel = this.voiding();
+  private send(command: ParcelRequest): void {
     this.busy.set(true);
     this.error.set('');
     this.message.set('');
-    this.request = this.service.changeShipment(this.orderId, parcel, command).subscribe({
+    this.request = this.service.changeShipment(this.orderId, command).subscribe({
       next: result => {
         this.busy.set(false);
-        this.load(result.action === 'Created' ? 'ParcelCreated' : 'ParcelVoided');
+        this.load('Parcel' + result.action);
       },
       error: error => {
         this.busy.set(false);
-        if (error.status === 409 || error.status === 404) {
+        if (error.status === 422) {
+          this.retry.set(null);
+          this.error.set(command.kind === 'pack' ? 'PackingInvalid' : 'ParcelInvalid');
+        } else if (error.status === 409 || error.status === 404) {
           this.load('ParcelConflict');
         } else if (error.status === 0 || error.status >= 500 || error.status === 408) {
           // A lost response can follow a committed action. Only replay this exact command.

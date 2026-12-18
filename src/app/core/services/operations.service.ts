@@ -3,7 +3,7 @@ import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
 import { environment } from 'src/environments/environment';
 import { DispatchPage, DispatchQuery } from 'src/app/shared/models/dispatch-queue';
-import { ShipmentAction, ShipmentCommand, ShipmentPlan } from 'src/app/shared/models/shipments';
+import { ParcelRequest, ShipmentAction, ShipmentPlan } from 'src/app/shared/models/shipments';
 import { CheckoutDetail, ControlsStatus, InboxDetail, MailRow, OperationsKind, OperationsPage, OperationsQuery, OperationsRow, OperationsSummary, OrderDetail, WorkDetail } from 'src/app/shared/models/operations';
 
 @Injectable({providedIn: 'root'})
@@ -32,8 +32,11 @@ export class OperationsService {
     return this.http.get<ShipmentPlan>(`${this.base}/orders/${orderId}/shipments`, this.options);
   }
 
-  changeShipment(orderId: number, parcelId: string | null, command: ShipmentCommand) {
-    const suffix = parcelId ? `/${encodeURIComponent(parcelId)}/void` : '';
+  changeShipment(orderId: number, request: ParcelRequest) {
+    const { command } = request;
+    let suffix = '';
+    if (request.kind === 'remaining') suffix = '/remaining';
+    else if (request.parcel) suffix = `/${encodeURIComponent(request.parcel)}/${request.kind === 'pack' ? 'pack' : 'void'}`;
     return this.http.post<ShipmentAction>(`${this.base}/orders/${orderId}/shipments${suffix}`, command, this.options);
   }
 

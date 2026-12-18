@@ -63,10 +63,10 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
       expect(request.request.params.get('after')).toBe('18');
       request.flush({ data: [{ orderId: 12, state: 'PartiallyAllocated', checkoutState: 'PaymentVerified',
         fulfillmentState: 'Complete', blockReason: null, countryCode: 'DE', service: 'standard',
-        purchased: 5, fulfilled: 5, allocated: 2, available: 3, draftCount: 1 }], nextAfter: 12 });
+        purchased: 5, fulfilled: 5, allocated: 2, available: 3, draftCount: 1, packedCount: 1 }], nextAfter: 12 });
       h.detectChanges();
       const cells = Array.from(h.routeNativeElement!.querySelectorAll('tbody td')).map(cell => cell.textContent?.trim());
-      expect(cells.slice(-5)).toEqual(['5', '5', '2', '3', '1']);
+      expect(cells.slice(-6)).toEqual(['5', '5', '2', '3', '1', '1']);
       expect(cells[1]).toContain('Partially allocated');
       expect(cells[3]).toContain('standard');
       const orderLink = h.routeNativeElement!.querySelector<HTMLAnchorElement>('tbody a')!;
@@ -256,6 +256,90 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
     const quantity = 'input[type=number]';
     const reason = 'input[matInput]';
     const create = 'Create draft parcel';
+
+    const remaining = 'Create one draft for all remaining units';
+
+    it('requests all remaining units without trusting form quantities and retries the same action', async () => {
+      await open();
+      button(remaining).click();
+      harness.detectChanges();
+      expect(button(remaining).disabled).toBe(true);
+      const post = request('POST', '/remaining');
+      expect(post.request.body).toEqual({ commandId: expect.any(String), expectedRevision: 1 });
+      post.error(new ProgressEvent('offline'));
+      harness.detectChanges();
+      button('Retry same request').click();
+      const retry = request('POST', '/remaining');
+      expect(retry.request.body).toEqual(post.request.body);
+      retry.flush({ action: 'Created' });
+      request().flush({ ...plan, revision: 2, lines: lines.map(l => ({ ...l, available: 0 })) });
+      harness.detectChanges();
+      expect(panel.textContent).not.toContain(remaining);
+    });
+
+    it('validates actual weight, replays a lost packing response and shows immutable confirmation', async () => {
+      await open({ ...plan, maxPackedWeightGrams: 3000 });
+      button('Pack parcel').click();
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      expect(panel.textContent).toContain('3000 g');
+      const confirm = 'Confirm packed';
+      expect(button(confirm).disabled).toBe(true);
+      for (const value of ['0', '-1', '1.5', '3001']) {
+        enter(quantity, value);
+        expect(button(confirm).disabled).toBe(true);
+        expect(panel.textContent).toContain('positive whole number');
+      }
+      enter(quantity, '3000');
+      enter('input[type=text]', '  Small box  ');
+      button(confirm).click();
+      const suffix = '/' + id + '/pack';
+      const original = request('POST', suffix);
+      expect(original.request.body).toEqual({ commandId: expect.any(String), expectedRevision: 1,
+        packedWeightGrams: 3000, packaging: 'Small box' });
+      original.error(new ProgressEvent('offline'));
+      harness.detectChanges();
+      button('Retry same request').click();
+      const retry = request('POST', suffix);
+      expect(retry.request.body).toEqual(original.request.body);
+      retry.flush({ action: 'Packed' });
+      request().flush({ ...plan, revision: 2, parcels: [{ ...draft, state: 'Packed' }],
+        history: [...plan.history, { action: 'Packed', shipmentId: id, shipmentRevision: 2, revision: 2,
+          packedWeightGrams: 3000, packaging: 'Small box', actorId: 55, createdAt: now, reason: 'Packed' }] });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Packing confirmed');
+      expect(panel.textContent).toContain('3000 g');
+      expect(panel.textContent).toContain('Small box');
+      expect(panel.textContent).toContain('Operator #55');
+      expect(panel.textContent).not.toContain('Void draft');
+      expect(panel.textContent).not.toContain('Pack parcel');
+    });
+
+    it('explains unavailable limits and preserves the manual draft workflow', async () => {
+      await open({ ...plan, packingBlockReason: 'PackingProfileUnavailable' });
+      expect(panel.textContent).toContain('original packing limits');
+      expect(panel.textContent).not.toContain(remaining);
+      expect(panel.textContent).not.toContain('Pack parcel');
+      enter(quantity, '1');
+      enter(reason, 'Split order');
+      expect(button(create).disabled).toBe(false);
+    });
+
+    it('refreshes packing eligibility after a concurrent void', async () => {
+      await open();
+      button('Pack parcel').click();
+      harness.detectChanges();
+      enter(quantity, '500');
+      button('Confirm packed').click();
+      const post = request('POST', '/' + id + '/pack');
+      expect(post.request.body.packaging).toBeNull();
+      post.flush({}, { status: 409, statusText: 'Conflict' });
+      request().flush({ ...plan, revision: 2, parcels: [{ ...draft, state: 'Voided' }] });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Parcel information changed');
+      expect(panel.textContent).toContain('Voided');
+      expect(panel.textContent).not.toContain('Pack parcel');
+    });
 
     it('shows line balances and history, validates quantities and sends only the selected units', async () => {
       await open();

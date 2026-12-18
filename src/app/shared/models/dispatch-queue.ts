@@ -20,6 +20,7 @@ export interface DispatchRow {
   allocated: number;
   available: number | null;
   draftCount: number;
+  packedCount: number;
 }
 
 export interface DispatchPage {
