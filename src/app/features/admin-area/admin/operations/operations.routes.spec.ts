@@ -63,12 +63,15 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
       expect(request.request.params.get('after')).toBe('18');
       request.flush({ data: [{ orderId: 12, state: 'PartiallyAllocated', checkoutState: 'PaymentVerified',
         fulfillmentState: 'Complete', blockReason: null, countryCode: 'DE', service: 'standard',
+        shipping: { status: 'NotDispatched', dispatchedUnits: 0, purchasedUnits: 5, awaitingHandover: true, issueReported: false },
         purchased: 5, fulfilled: 5, allocated: 2, available: 3, draftCount: 1, packedCount: 1 }], nextAfter: 12 });
       h.detectChanges();
       const cells = Array.from(h.routeNativeElement!.querySelectorAll('tbody td')).map(cell => cell.textContent?.trim());
       expect(cells.slice(-6)).toEqual(['5', '5', '2', '3', '1', '1']);
       expect(cells[1]).toContain('Partially allocated');
-      expect(cells[3]).toContain('standard');
+      expect(cells[2]).toContain('Not dispatched');
+      expect(cells[2]).toContain('Awaiting handover');
+      expect(cells[4]).toContain('standard');
       const orderLink = h.routeNativeElement!.querySelector<HTMLAnchorElement>('tbody a')!;
       expect(orderLink.hash).toBe('#order-parcels');
       expect(orderLink.search).toContain('returnTo=dispatch');
@@ -88,6 +91,28 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
       expect(back?.getAttribute('href')).toContain(path + '?');
       expect(back?.search).toContain('state=PartiallyAllocated');
       expect(back?.search).toContain('after=18');
+    });
+
+    it('filters for actionable handovers and displays dispatch separately from allocation', async () => {
+      configure();
+      const h = await RouterTestingHarness.create(path);
+      dispatch().flush({ data: [], nextAfter: null });
+      h.detectChanges();
+      const status = await TestbedHarnessEnvironment.loader(h.fixture).getHarness(MatSelectHarness);
+      await status.clickOptions({ text: 'Awaiting handover' });
+      await h.fixture.whenStable();
+      const filtered = dispatch();
+      expect(filtered.request.params.get('state')).toBe('AwaitingHandover');
+      filtered.flush({ data: [{ orderId: 12, state: 'FullyAllocated', purchased: 5, fulfilled: 5,
+        allocated: 5, available: 0, draftCount: 0, packedCount: 1,
+        shipping: { status: 'PartiallyDispatched', dispatchedUnits: 2, purchasedUnits: 5,
+          awaitingHandover: true, issueReported: true } }], nextAfter: null });
+      h.detectChanges();
+      const row = h.routeNativeElement!.querySelector('tbody')!.textContent;
+      expect(row).toContain('Fully allocated');
+      expect(row).toContain('Partially dispatched');
+      expect(row).toContain('2 / 5');
+      expect(row).toContain('Dispatch issue reported');
     });
 
     it('continues past a sparse page and can return to the first page', async () => {
@@ -313,6 +338,94 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
       expect(panel.textContent).toContain('Operator #55');
       expect(panel.textContent).not.toContain('Void draft');
       expect(panel.textContent).not.toContain('Pack parcel');
+    });
+
+    const packed = { ...plan, revision: 2, parcels: [{ ...draft, revision: 2, state: 'Packed' }],
+      shipping: { status: 'NotDispatched', dispatchedUnits: 0, purchasedUnits: 4, awaitingHandover: true, issueReported: false },
+      history: [...plan.history, { action: 'Packed', shipmentId: id, shipmentRevision: 2, revision: 2,
+        packedWeightGrams: 650, actorId: 55, createdAt: now, reason: 'Packed' }] };
+    const dispatched = { ...packed, revision: 3, parcels: [{ ...draft, revision: 3, state: 'Dispatched' }],
+      shipping: { ...packed.shipping, status: 'PartiallyDispatched', dispatchedUnits: 1, awaitingHandover: false },
+      history: [...packed.history, { action: 'Dispatched', shipmentId: id, shipmentRevision: 3, revision: 3,
+        carrier: 'Test carrier', trackingNumber: '00123', actorId: 58, createdAt: now, reason: 'Handover' }] };
+
+    function beginDispatch() {
+      button('Record dispatch').click();
+      harness.detectChanges();
+      expect(button('Confirm dispatch').disabled).toBe(true);
+      enter('input[name=carrier]', '  Test carrier  ');
+      expect(button('Confirm dispatch').disabled).toBe(true);
+      panel.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      harness.detectChanges();
+    }
+
+    it('requires physical handover and replays the same dispatch after a lost response', async () => {
+      await open(packed);
+      beginDispatch();
+      enter('input[name=carrier]', '   ');
+      expect(button('Confirm dispatch').disabled).toBe(true);
+      enter('input[name=carrier]', 'Test carrier');
+      enter('input[name=trackingNumber]', ' 00123 ');
+      button('Confirm dispatch').click();
+      const suffix = '/' + id + '/dispatch';
+      const original = request('POST', suffix);
+      expect(original.request.body).toEqual({ commandId: expect.any(String), expectedRevision: 2,
+        carrier: 'Test carrier', trackingNumber: '00123', handoverConfirmed: true });
+      original.error(new ProgressEvent('offline'));
+      harness.detectChanges();
+      expect(button('Confirm dispatch').disabled).toBe(true);
+      button('Retry same request').click();
+      const retry = request('POST', suffix);
+      expect(retry.request.body).toEqual(original.request.body);
+      retry.flush({ action: 'Dispatched' });
+      request().flush(dispatched);
+      harness.detectChanges();
+      for (const text of ['Dispatch recorded', 'Partially dispatched', '650 g', 'Test carrier', '00123', 'Operator #58'])
+        expect(panel.textContent).toContain(text);
+      expect(panel.textContent).not.toContain('Record dispatch');
+    });
+
+    it('allows omitted tracking and refreshes on a competing dispatch', async () => {
+      await open(packed);
+      beginDispatch();
+      button('Confirm dispatch').click();
+      const attempt = request('POST', '/' + id + '/dispatch');
+      expect(attempt.request.body.trackingNumber).toBeNull();
+      attempt.flush({}, { status: 409, statusText: 'Conflict' });
+      request().flush({ ...dispatched, shipping: { ...dispatched.shipping, status: 'FullyDispatched', dispatchedUnits: 4 } });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Parcel information changed');
+      expect(panel.textContent).toContain('Fully dispatched');
+      expect(panel.textContent).not.toContain('Record dispatch');
+    });
+
+    it('keeps the original handover visible when reporting a mistake', async () => {
+      await open(dispatched);
+      button('Report dispatch issue').click();
+      harness.detectChanges();
+      expect(button('Save issue').disabled).toBe(true);
+      enter(reason, 'Check carrier');
+      button('Save issue').click();
+      const flag = request('POST', '/' + id + '/dispatch-issue');
+      expect(flag.request.body).toEqual({ commandId: expect.any(String), expectedRevision: 3, reason: 'Check carrier' });
+      flag.flush({ action: 'DispatchIssue' });
+      request().flush({ ...dispatched, revision: 4, shipping: { ...dispatched.shipping, issueReported: true },
+        history: [...dispatched.history, { action: 'DispatchIssue', shipmentId: id, shipmentRevision: 4,
+          revision: 4, actorId: 59, createdAt: now, reason: 'Check carrier' }] });
+      harness.detectChanges();
+      expect(panel.textContent).toContain('Check carrier');
+      expect(panel.textContent).toContain('00123');
+      expect(panel.textContent).not.toContain('Report dispatch issue');
+    });
+
+    it('hides dispatch during review even if an old response still indicates a packed parcel', async () => {
+      await open({ ...packed, blockReason: 'PaymentReview' });
+      expect(panel.textContent).not.toContain('Record dispatch');
+    });
+
+    it('hides handover for drafts and voided parcels', async () => {
+      await open({ ...plan, parcels: [draft, { ...draft, id: 'voided', state: 'Voided' }] });
+      expect(panel.textContent).not.toContain('Record dispatch');
     });
 
     it('explains unavailable limits and preserves the manual draft workflow', async () => {

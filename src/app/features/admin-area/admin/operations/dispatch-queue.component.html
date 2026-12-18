@@ -10,7 +10,7 @@
       <input matInput name="search" maxlength="80" [(ngModel)]="searchInput" />
     </mat-form-field>
     <mat-form-field appearance="outline">
-      <mat-label>{{ 'DispatchStatus' | opsText }}</mat-label>
+      <mat-label>{{ 'DispatchFilter' | opsText }}</mat-label>
       <mat-select name="state" [value]="query.state" (selectionChange)="filter({state: $event.value})">
         <mat-option value="">{{ 'DispatchAllStatuses' | opsText }}</mat-option>
         @for (state of states; track state) { <mat-option [value]="state">{{ state | opsText }}</mat-option> }
@@ -38,6 +38,7 @@
           <thead><tr>
             <th scope="col">{{ 'Order' | opsText }}</th>
             <th scope="col">{{ 'DispatchStatus' | opsText }}</th>
+            <th scope="col">{{ 'ShippingProgress' | opsText }}</th>
             <th scope="col">{{ 'DispatchPaymentFulfillment' | opsText }}</th>
             <th scope="col">{{ 'Destination' | opsText }}</th>
             <th scope="col">{{ 'ParcelPurchased' | opsText }}</th>
@@ -57,6 +58,14 @@
                 </a></td>
                 <td><app-ops-badge [value]="row.state" />
                   @if (row.blockReason) { <small>{{ row.blockReason | opsText }}</small> }
+                </td>
+                <td>
+                  @if (row.shipping; as shipping) {
+                    <app-ops-badge [value]="shipping.status" />
+                    <small>{{ shipping.dispatchedUnits }} / {{ shipping.purchasedUnits }}</small>
+                    @if (shipping.awaitingHandover) { <small>{{ 'AwaitingHandover' | opsText }}</small> }
+                    @if (shipping.issueReported) { <small>{{ 'DispatchIssue' | opsText }}</small> }
+                  }
                 </td>
                 <td>
                   <app-ops-badge [value]="row.checkoutState ?? 'NotRecorded'" />

@@ -11,8 +11,15 @@
   }
 
   @if (plan(); as current) {
-    @let creating = canCreate(current) && !voiding() && !packing();
+    @let idle = !voiding() && !packing() && !handover();
+    @let creating = canCreate(current) && idle;
+    @let locked = busy() || !!retry();
     <div class="parcel-info">
+      @if (current.shipping; as shipping) {
+        <span>{{ 'ShippingProgress' | opsText }} · <app-ops-badge [value]="shipping.status" />
+          {{ shipping.dispatchedUnits }} / {{ shipping.purchasedUnits }}</span>
+        @if (shipping.issueReported) { <strong>{{ 'DispatchIssue' | opsText }}</strong> }
+      }
       @if (current.countryCode) { <span>{{ 'Destination' | opsText }} · <bdi>{{ current.countryCode }}</bdi></span> }
       @if (current.service) { <span>{{ 'Service' | opsText }} · <bdi>{{ current.service }}</bdi></span> }
       @if (current.emailState) { <span>{{ 'mail' | opsText }} · <app-ops-badge [value]="current.emailState" /></span> }
@@ -21,7 +28,7 @@
     @if (current.blockReason) {
       <p role="status">{{ current.blockReason | opsText }}</p>
     } @else {
-      @if (current.packingBlockReason) {
+      @if (current.packingBlockReason && (creating || hasDraft(current))) {
         <p class="notice" role="status">{{ current.packingBlockReason | opsText }}</p>
       }
       @if (creating) {
@@ -32,7 +39,7 @@
         }
         <h3>{{ 'ManualAllocation' | opsText }}</h3>
         <p class="muted">{{ 'ParcelHelp' | opsText }}</p>
-      } @else if (!voiding() && !packing()) {
+      } @else if (idle) {
         <p role="status">{{ 'ParcelFullyAllocated' | opsText }}</p>
       }
       <div class="table-scroll">
@@ -97,18 +104,63 @@
             <span class="parcel-item">{{ 'ParcelLine' | opsText }} #{{ item.orderItemId }} × {{ item.quantity }}</span>
           }
         </div>
-        @if (parcel.state === 'Packed') {
+        @if (parcel.state === 'Packed' || parcel.state === 'Dispatched') {
           @for (entry of current.history; track entry.revision) {
             @if (entry.shipmentId === parcel.id && entry.action === 'Packed') {
               <div>
-                <strong>{{ entry.packedWeightGrams }} g</strong>
+                {{ 'Packed' | opsText }} · <strong>{{ entry.packedWeightGrams }} g</strong>
                 @if (entry.packaging) { · <bdi>{{ entry.packaging }}</bdi> }
                 <p class="muted">{{ 'Actor' | opsText }} #{{ entry.actorId }} · {{ time(entry.createdAt) }} UTC</p>
               </div>
+            } @else if (entry.shipmentId === parcel.id && entry.action === 'Dispatched') {
+              <div>
+                {{ 'Carrier' | opsText }} · <strong><bdi>{{ entry.carrier }}</bdi></strong>
+                @if (entry.trackingNumber) {
+                  <p>{{ 'TrackingNumber' | opsText }} · <bdi>{{ entry.trackingNumber }}</bdi></p>
+                }
+                <p class="muted">{{ 'Dispatched' | opsText }} · {{ 'Actor' | opsText }} #{{ entry.actorId }} · {{ time(entry.createdAt) }} UTC</p>
+              </div>
+            } @else if (entry.shipmentId === parcel.id && entry.action === 'DispatchIssue') {
+              <p class="notice">{{ 'DispatchIssue' | opsText }} · <bdi>{{ entry.reason }}</bdi></p>
             }
           }
+          @let reporting = parcel.state === 'Dispatched';
+          @if (idle && canRecord(current, parcel)) {
+            <button mat-stroked-button type="button" [disabled]="locked" (click)="startHandover(parcel.id)">
+              {{ (reporting ? 'ReportDispatchIssue' : 'DispatchParcel') | opsText }}
+            </button>
+          }
+          @if (handover() === parcel.id) {
+            <div class="packing">
+              @if (reporting) { <p>{{ 'IssueHelp' | opsText }}</p> }
+              <div class="parcel-form">
+                @if (reporting) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ 'ParcelReason' | opsText }}</mat-label>
+                    <input matInput required maxlength="300" [(ngModel)]="reason" [disabled]="locked" />
+                  </mat-form-field>
+                } @else {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ 'Carrier' | opsText }}</mat-label>
+                    <input matInput name="carrier" required maxlength="100" [(ngModel)]="carrier" [disabled]="locked" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ 'OptionalTracking' | opsText }}</mat-label>
+                    <input matInput name="trackingNumber" maxlength="120" [(ngModel)]="trackingNumber" [disabled]="locked" />
+                  </mat-form-field>
+                  <label><input type="checkbox" [(ngModel)]="confirmed" [disabled]="locked" /> {{ 'HandoverConfirmed' | opsText }}</label>
+                }
+                <button mat-flat-button type="button" [disabled]="locked || !validHandover(parcel)" (click)="saveHandover()">
+                  {{ (reporting ? 'ConfirmIssue' : 'ConfirmDispatch') | opsText }}
+                </button>
+                @if (!retry()) {
+                  <button mat-button type="button" [disabled]="busy()" (click)="resetForm()">{{ 'CancelDispatch' | opsText }}</button>
+                }
+              </div>
+            </div>
+          }
         }
-        @if (parcel.state === 'Draft' && !current.blockReason && !voiding() && !packing()) {
+        @if (parcel.state === 'Draft' && !current.blockReason && idle) {
           <div class="actions">
             @if (!current.packingBlockReason) {
               <button mat-flat-button type="button" [disabled]="busy() || !!retry()" (click)="startPacking(parcel.id)">

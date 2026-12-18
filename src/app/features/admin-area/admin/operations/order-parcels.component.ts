@@ -5,7 +5,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { Subscription } from 'rxjs';
 import { OperationsService } from 'src/app/core/services/operations.service';
-import { ParcelRequest, ShipmentPlan } from 'src/app/shared/models/shipments';
+import { ParcelRequest, ShipmentDetail, ShipmentPlan } from 'src/app/shared/models/shipments';
 import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsTextPipe } from './operations-ui';
 
 @Component({
@@ -28,6 +28,10 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
   readonly voiding = signal<string | null>(null);
   readonly retry = signal<ParcelRequest | null>(null);
   readonly packing = signal<string | null>(null);
+  readonly handover = signal<string | null>(null);
+  carrier = '';
+  trackingNumber = '';
+  confirmed = false;
   weight: number | null = null;
   packaging = '';
   quantities: Record<number, number | null> = {};
@@ -67,11 +71,19 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     this.quantities = {};
     this.voiding.set(parcel);
     this.packing.set(null);
+    this.handover.set(null);
+    this.carrier = '';
+    this.trackingNumber = '';
+    this.confirmed = false;
     this.weight = null;
     this.packaging = '';
     this.retry.set(null);
     this.error.set('');
     this.message.set('');
+  }
+
+  hasDraft(plan: ShipmentPlan): boolean {
+    return plan.parcels.some(parcel => parcel.state === 'Draft');
   }
 
   canCreate(plan: ShipmentPlan): boolean {
@@ -104,6 +116,38 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
       commandId: crypto.randomUUID(), expectedRevision: plan.revision,
       packedWeightGrams: this.weight!, packaging: this.packaging.trim() || null,
     } });
+  }
+
+  startHandover(id: string): void {
+    this.resetForm();
+    this.handover.set(id);
+  }
+
+  canRecord(plan: ShipmentPlan, parcel: ShipmentDetail): boolean {
+    if (parcel.state === 'Packed') return !plan.blockReason && !!plan.shipping?.awaitingHandover;
+    return parcel.state === 'Dispatched' && !plan.history.some(entry =>
+      entry.shipmentId === parcel.id && entry.action === 'DispatchIssue');
+  }
+
+  validHandover(parcel: ShipmentDetail): boolean {
+    if (parcel.state === 'Dispatched') return !!this.reason.trim() && this.reason.length <= 300;
+    return this.confirmed && !!this.carrier.trim() && this.carrier.length <= 100 && this.trackingNumber.length <= 120;
+  }
+
+  saveHandover(): void {
+    const plan = this.plan();
+    const parcel = plan?.parcels.find(p => p.id === this.handover());
+    if (!plan || !parcel || this.busy() || this.retry()
+        || !this.canRecord(plan, parcel) || !this.validHandover(parcel)) return;
+    const identity = { commandId: crypto.randomUUID(), expectedRevision: plan.revision };
+    if (parcel.state === 'Dispatched') {
+      this.send({ kind: 'dispatch-issue', parcel: parcel.id, command: { ...identity, reason: this.reason.trim() } });
+    } else {
+      this.send({ kind: 'dispatch', parcel: parcel.id, command: {
+        ...identity, carrier: this.carrier.trim(), trackingNumber: this.trackingNumber.trim() || null,
+        handoverConfirmed: this.confirmed,
+      } });
+    }
   }
 
   canSubmit(): boolean {
@@ -155,7 +199,9 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
         this.busy.set(false);
         if (error.status === 422) {
           this.retry.set(null);
-          this.error.set(command.kind === 'pack' ? 'PackingInvalid' : 'ParcelInvalid');
+          const invalid = { manual: 'ParcelInvalid', remaining: 'ParcelInvalid', pack: 'PackingInvalid',
+            dispatch: 'DispatchInvalid', 'dispatch-issue': 'IssueInvalid' };
+          this.error.set(invalid[command.kind]);
         } else if (error.status === 409 || error.status === 404) {
           this.load('ParcelConflict');
         } else if (error.status === 0 || error.status >= 500 || error.status === 408) {

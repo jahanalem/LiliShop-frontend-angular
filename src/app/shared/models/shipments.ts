@@ -8,7 +8,19 @@ interface ParcelIdentity {
   expectedRevision: number;
 }
 
+export interface ShippingProgress {
+  status: 'NotDispatched' | 'PartiallyDispatched' | 'FullyDispatched';
+  dispatchedUnits: number;
+  purchasedUnits: number;
+  awaitingHandover: boolean;
+  issueReported: boolean;
+}
+
 export type ParcelRequest =
+  | { kind: 'dispatch'; parcel: string; command: ParcelIdentity & {
+      carrier: string; trackingNumber: string | null; handoverConfirmed: boolean;
+    } }
+  | { kind: 'dispatch-issue'; parcel: string; command: ParcelIdentity & { reason: string } }
   | { kind: 'remaining'; command: ParcelIdentity }
   | { kind: 'pack'; parcel: string; command: ParcelIdentity & { packedWeightGrams: number; packaging: string | null } }
   | { kind: 'manual'; parcel: string | null; command: ShipmentCommand };
@@ -22,7 +34,9 @@ export interface ShipmentAction {
   commandId: string;
   actorId: number;
   shipmentId: string;
-  action: 'Created' | 'Voided' | 'Packed';
+  action: 'Created' | 'Voided' | 'Packed' | 'Dispatched' | 'DispatchIssue';
+  carrier: string | null;
+  trackingNumber: string | null;
   packedWeightGrams: number | null;
   packaging: string | null;
   reason: string;
@@ -43,7 +57,7 @@ export interface ShipmentLine {
 
 export interface ShipmentDetail {
   id: string;
-  state: 'Draft' | 'Voided' | 'Packed';
+  state: 'Draft' | 'Voided' | 'Packed' | 'Dispatched';
   revision: number;
   service: string;
   createdAt: string;
@@ -61,6 +75,7 @@ export interface ShipmentPlan {
   lines: ShipmentLine[];
   parcels: ShipmentDetail[];
   history: ShipmentAction[];
+  shipping: ShippingProgress;
   packingBlockReason: string | null;
   maxPackedWeightGrams: number | null;
 }

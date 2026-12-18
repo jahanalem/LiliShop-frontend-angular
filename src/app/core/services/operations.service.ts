@@ -36,7 +36,7 @@ export class OperationsService {
     const { command } = request;
     let suffix = '';
     if (request.kind === 'remaining') suffix = '/remaining';
-    else if (request.parcel) suffix = `/${encodeURIComponent(request.parcel)}/${request.kind === 'pack' ? 'pack' : 'void'}`;
+    else if (request.parcel) suffix = `/${encodeURIComponent(request.parcel)}/${request.kind === 'manual' ? 'void' : request.kind}`;
     return this.http.post<ShipmentAction>(`${this.base}/orders/${orderId}/shipments${suffix}`, command, this.options);
   }
 

@@ -1,4 +1,10 @@
-export const DISPATCH_STATES = ['ReadyForPacking', 'PartiallyAllocated', 'FullyAllocated', 'RequiresAttention'] as const;
+import { ShippingProgress } from './shipments';
+
+const ALLOCATION_STATES = ['ReadyForPacking', 'PartiallyAllocated', 'FullyAllocated', 'RequiresAttention'] as const;
+
+export const DISPATCH_STATES = [
+  'AwaitingHandover', 'NotDispatched', 'PartiallyDispatched', 'FullyDispatched', 'DispatchIssue', ...ALLOCATION_STATES,
+] as const;
 
 export interface DispatchQuery {
   search: string;
@@ -9,7 +15,8 @@ export interface DispatchQuery {
 
 export interface DispatchRow {
   orderId: number;
-  state: typeof DISPATCH_STATES[number];
+  state: typeof ALLOCATION_STATES[number];
+  shipping: ShippingProgress;
   checkoutState: string | null;
   fulfillmentState: string | null;
   blockReason: string | null;
