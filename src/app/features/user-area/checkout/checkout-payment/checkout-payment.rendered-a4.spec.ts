@@ -33,7 +33,8 @@ describe('rendered A4 payment states',()=>{
         : [{provide:CheckoutService,useValue:service}]),
       {provide:CheckoutShipping, useFactory: () => ({
         restoredStatus$: inject(CheckoutService).retainedStatus(), cancellableId: signal(null),
-        isCurrent: () => true, remember: vi.fn(), reloadPlan: vi.fn(),
+        isCurrent: () => true, remember: vi.fn(), reloadPlan: vi.fn(), updateStatus: vi.fn(),
+        separateFrom: signal(null), reviewedId: signal(null), startsPaused: signal(false),
         input: () => ({
           basketId:'basket', deliveryMethodId:1,
           shipToAddress:{firstName:'Test',lastName:'Buyer',street:'Test',city:'Test',state:'Test',zipCode:'10000',countryCode:'DE'},

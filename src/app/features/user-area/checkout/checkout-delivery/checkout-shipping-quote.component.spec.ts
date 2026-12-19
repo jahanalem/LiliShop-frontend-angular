@@ -82,7 +82,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     vi.stubGlobal('Stripe', function () {
       return {
         confirmCardPayment,
-        elements: () => ({ create: () => ({ mount: vi.fn(), on: vi.fn(), update: vi.fn(), destroy: vi.fn() }) }),
+        elements: () => ({ create: () => ({ mount: vi.fn(), on: vi.fn(), update: vi.fn(), clear: vi.fn(), destroy: vi.fn() }) }),
       };
     });
     setShippingPrice.mockClear();
@@ -338,6 +338,36 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(localStorage.getItem('lilishop.checkout.v1:1')).not.toContain('synthetic-only');
   });
 
+  it('shows review from a payment poll on Delivery and never reuses or cancels that payment', async () => {
+    const payment = acceptAndReview();
+    const submission = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/quoted')).flush(checkout);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout, clientSecret: 'synthetic-only' });
+    await submission;
+    await vi.advanceTimersByTimeAsync(1);
+    getSaved().flush({ ...checkout, state: 'ReviewRequired' });
+    stepper.selectedIndex = 1;
+    synchronize();
+    expect(status()).toBe(text.ReviewPayment);
+    expect(delivery().querySelector('button')).toBeNull();
+    expect(review().disabled).toBe(true);
+    expect(payment.canCancel()).toBe(false);
+    await payment.submitOrder();
+    expect(confirmCardPayment).toHaveBeenCalledOnce();
+    http.expectNone(r => r.method === 'POST');
+  });
+
+  it('explains a protected item even when this browser has no saved identity', () => {
+    openDelivery();
+    request().flush({ code: 'payment_under_review' }, { status: 409, statusText: 'Conflict' });
+    synchronize();
+    expect(status()).toContain(text.DifferentItems);
+    expect(review().disabled).toBe(true);
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
   it('requires a new review when the server rejects an expired quote during submission', async () => {
     const payment = acceptAndReview();
     const submission = payment.submitOrder();
@@ -354,6 +384,109 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(review().disabled).toBe(true);
     expect(payment.isActivatedSubmitButton()).toBe(true);
     expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
+
+  const storageKey = 'lilishop.checkout.v1:1';
+  const reviewed = { ...checkout, state: 'ReviewRequired', orderId: 64, attemptId: 'earlier-attempt' };
+  const savedInput = { basketId: initialBasket.id, deliveryMethodId: ready.deliveryMethodId, shipToAddress: address,
+    shippingQuote: ready, lines: [{ productId: 1, productVariantId: 11, quantity: 2 }, { productId: 2, quantity: 1 }] };
+  const savedRecord = JSON.stringify({ requestKey: ready.requestKey, checkoutId: reviewed.id, fingerprint: JSON.stringify(savedInput) });
+  const distinct = { ...initialBasket, items: [{ ...initialBasket.items[1], productVariantId: 33 }] };
+  const getSaved = () => http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/saved'));
+  const delivery = () => host.querySelector('app-checkout-shipping-quote')!;
+
+  async function restoreReview() {
+    openDelivery();
+    const pending = request();
+    localStorage.setItem(storageKey, savedRecord);
+    fixture.componentInstance.shipping.reloadPlan();
+    synchronize();
+    expect(pending.cancelled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    getSaved().flush(reviewed);
+    synchronize();
+  }
+
+  async function checkSeparate(scenario: string) {
+    checkAgain().click();
+    checkAgain().click();
+    await vi.advanceTimersByTimeAsync(0);
+    const statusRequest = getSaved();
+    http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({ canStart: scenario !== 'paused' });
+    http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: scenario !== 'disabled' });
+    if (scenario === 'tab') localStorage.setItem(storageKey, JSON.stringify({ ...JSON.parse(savedRecord), checkoutId: 'newer' }));
+    if (scenario === 'offline') statusRequest.error(new ProgressEvent('offline'));
+    else statusRequest.flush(scenario === 'changed' ? { ...reviewed, state: 'Verifying' } : reviewed);
+    await vi.advanceTimersByTimeAsync(0);
+    synchronize();
+  }
+
+  it('explains a reviewed payment without repricing it or letting a new basket ID, quantity or address repeat its items', async () => {
+    await restoreReview();
+    expect(status()).toBe(text.ReviewPayment);
+    expect(delivery().textContent).toContain('#64');
+    expect(delivery().textContent).toContain('€90.25');
+    expect(delivery().textContent).not.toContain('€6.25');
+    expect(delivery().querySelector('a[href="/checkout/success?checkout=saved"]')).toBeTruthy();
+    expect(delivery().querySelector('a[href="/orders/64"]')).toBeTruthy();
+    fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, city: 'Elsewhere' } }));
+    basket.next({ ...initialBasket, id: 'other', items: [{ ...initialBasket.items[1], quantity: 1 }, ...distinct.items] });
+    synchronize();
+    expect(delivery().textContent).toContain(text.DifferentItems);
+    expect(delivery().querySelector('button')).toBeNull();
+    expect(host.querySelector('app-order-totals')?.textContent).not.toContain('90.25');
+    expect(review().disabled).toBe(true);
+    expect(localStorage.getItem(storageKey)).toBe(savedRecord);
+    http.expectNone(r => r.method === 'POST');
+  });
+
+  it.each(['paused', 'disabled', 'offline', 'changed', 'tab'])('retains the saved payment when a separate quote cannot be authorized (%s)', async scenario => {
+    await restoreReview();
+    basket.next(distinct);
+    synchronize();
+    expect(checkAgain().textContent).toContain(text.SeparateOrder);
+    await checkSeparate(scenario);
+    expect(delivery().textContent).toContain(['paused', 'disabled'].includes(scenario) ? text.StartsPaused : text.StatusFailed);
+    expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe(scenario === 'tab' ? 'newer' : 'saved');
+    expect(review().disabled).toBe(true);
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+    http.expectNone(r => r.method === 'POST');
+  });
+
+  it('keeps the previous identity until explicit submission of a freshly accepted, distinct quote', async () => {
+    await restoreReview();
+    basket.next(distinct);
+    synchronize();
+    await checkSeparate('open');
+    const newQuote = { ...ready, id: 'next-quote', requestKey: 'next-key', lines: [{ ...ready.lines[0], variantId: 33 }],
+      subtotal: 49, shipping: 3, total: 52 };
+    const quote = request();
+    expect(quote.request.body.lines).toEqual([{ productId: 1, productVariantId: 33, quantity: 2 }]);
+    quote.flush(newQuote);
+    synchronize();
+    expect(status()).toContain('€3.00');
+    expect(review().disabled).toBe(true);
+    expect(delivery().textContent).toContain(text.SeparateNote);
+    checkAgain().click();
+    synchronize();
+    const payment = openPayment();
+    expect(localStorage.getItem(storageKey)).toBe(savedRecord);
+    expect(payment.checkout()).toBeNull();
+    expect(host.querySelector('app-order-totals')?.textContent).toContain('€52.00');
+    http.expectNone(r => r.method === 'POST');
+    const submission = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+    expect(start.request.body.purchase.requestKey).toBe('next-key');
+    expect(start.request.body.quote.total).toBe(52);
+    const next = { ...checkout, id: 'next', shippingQuoteId: newQuote.id, subtotal: 49, shipping: 3, total: 52 };
+    start.flush(next);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(r => r.url.endsWith('/checkout/next/confirmation')).flush({ checkout: { ...next, state: 'Verifying' } });
+    await submission;
+    expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe('next');
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+    http.expectNone(r => r.url.includes('/saved/') || r.url.endsWith('/cancel'));
   });
 
   it('resumes a matching legacy purchase at its saved price without consulting the current rollout', async () => {

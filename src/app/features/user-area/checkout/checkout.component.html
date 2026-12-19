@@ -25,7 +25,9 @@
           </mat-step>
         </mat-stepper>
         @if (appStepper.selectedIndex > 1 && !shipping.input()) {
-          <p role="status">{{ TranslationKeys.Checkout.ShippingQuote.ReviewAgain | translate }}</p>
+          @if (!shipping.saved()) {
+            <p role="status">{{ TranslationKeys.Checkout.ShippingQuote.ReviewAgain | translate }}</p>
+          }
           <button mat-stroked-button type="button" (click)="appStepper.selectedIndex = 1">
             {{ TranslationKeys.Checkout.BackToDelivery | translate }}
           </button>

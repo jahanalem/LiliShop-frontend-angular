@@ -1,18 +1,39 @@
 <section class="shipping-quote" aria-labelledby="shipping-quote-title">
   @if (shipping.saved(); as saved) {
-    <h4 id="shipping-quote-title">{{ text.Saved | translate }}</h4>
-    <p role="status"><bdi>{{ saved.view.shipping | money:saved.view.currency }}</bdi></p>
-    @if (!shipping.input()) {
-      <p>{{ text.DifferentPurchase | translate }}</p>
-      @if (shipping.cancellableId() === saved.view.id) {
-        <button mat-stroked-button type="button" [disabled]="cancelling()" (click)="cancelSaved(saved.view.id)">
+    <h4 id="shipping-quote-title">
+      @if (saved.view.orderId) {
+        <a [routerLink]="['/orders', saved.view.orderId]">{{ order | translate }} #{{ saved.view.orderId }}</a> ·
+      }
+      <bdi>{{ saved.view.total | money:saved.view.currency }}</bdi>
+    </h4>
+    @if (saved.view.state === 'ReviewRequired') {
+      <p role="status">{{ text.ReviewPayment | translate }}</p>
+      @if (shipping.startsPaused()) { <p>{{ text.StartsPaused | translate }}</p> }
+      @if (!shipping.differentItems()) {
+        <p>{{ text.DifferentItems | translate }}</p>
+      } @else if (shipping.reviewedId() === saved.view.id) {
+        <button mat-flat-button type="button" [disabled]="busy()" (click)="separate()">
+          {{ (shipping.startsPaused() ? text.Refresh : text.SeparateOrder) | translate }}
+        </button>
+      }
+    } @else if (saved.view.state === 'Verifying') {
+      <p role="status">{{ text.CheckingPayment | translate }}</p>
+    } @else {
+      <p role="status">{{ text.Saved | translate }} · <bdi>{{ saved.view.shipping | money:saved.view.currency }}</bdi></p>
+      @if (!shipping.input() && shipping.cancellableId() === saved.view.id) {
+        <p>{{ (saved.view.state === 'Expired' ? text.SavedExpired : text.DifferentPurchase) | translate }}</p>
+        <button mat-stroked-button type="button" [disabled]="busy()" (click)="cancelSaved(saved.view.id)">
           {{ text.CancelSaved | translate }}
         </button>
       }
-      @if (cancelFailed()) { <p role="alert">{{ text.Unavailable | translate }}</p> }
     }
+    <a mat-stroked-button routerLink="/checkout/success" [queryParams]="{ checkout: saved.view.id }">
+      {{ text.CheckPayment | translate }}
+    </a>
+    @if (failed()) { <p role="alert">{{ text.StatusFailed | translate }}</p> }
   } @else {
     <h4 id="shipping-quote-title">{{ text.StandardDelivery | translate }}</h4>
+    @if (shipping.separateFrom()) { <p>{{ text.SeparateNote | translate }}</p> }
     @let current = shipping.state();
     <p role="status">
       @switch (current.kind) {
@@ -21,6 +42,7 @@
           {{ (shipping.unsupportedDestination() ? text.Destination : text.DeliveryUnavailable) | translate }}
         }
         @case ('expired') { {{ text.Expired | translate }} }
+        @case ('protected') { {{ text.ReviewPayment | translate }} {{ text.DifferentItems | translate }} }
         @case ('ready') {
           @if (current.quote.shipping === 0) {
             {{ text.Free | translate }}

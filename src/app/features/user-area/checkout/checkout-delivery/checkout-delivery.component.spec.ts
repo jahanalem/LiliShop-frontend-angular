@@ -16,7 +16,7 @@ describe('Standard Delivery', () => {
       providers: [
         { provide: CdkStepper, useValue: { next } },
         { provide: CheckoutShipping, useValue: {
-          input: signal(null), saved: signal(null), state: signal({ kind }), unsupportedDestination: signal(false),
+          input: signal(null), saved: signal(null), separateFrom: signal(null), state: signal({ kind }), unsupportedDestination: signal(false),
         } },
         { provide: CheckoutService, useValue: {} },
         { provide: TranslationService, useValue: { translate: (key: string) => key } },

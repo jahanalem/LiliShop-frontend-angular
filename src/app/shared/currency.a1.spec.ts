@@ -80,7 +80,7 @@ async function setup(locale = 'en', currency: unknown = 'eur', orders: any[] = [
       { provide: AccountService, useValue: { isLoggedIn: () => true } },
       { provide: CheckoutService, useValue: {} },
       { provide: CheckoutShipping, useValue: {
-        saved: () => null, input: () => null, state: () => ({ kind: 'ready', quote: { shipping: 4.9, currency: 'eur' } })
+        saved: () => null, separateFrom: () => null, input: () => null, state: () => ({ kind: 'ready', quote: { shipping: 4.9, currency: 'eur' } })
       } },
       { provide: CdkStepper, useValue: { next: vi.fn(), previous: vi.fn() } },
       { provide: ProductAttributeService, useValue: { getAllAttributes: () => of([]) } },

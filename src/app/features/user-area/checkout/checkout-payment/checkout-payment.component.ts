@@ -63,13 +63,31 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   ngOnInit(): void {
     const shipping = this.shipping;
     // Delivery must honor the same in-flight and verification locks as the Payment step.
-    effect(() => shipping.cancellableId.set(!this.loading() && this.canCancel() ? this.checkout()?.id ?? null : null),
-      { injector: this.injector });
+    effect(() => {
+      const current = this.checkout();
+      shipping.cancellableId.set(!this.loading() && this.canCancel() ? current?.id ?? null : null);
+      shipping.reviewedId.set(!this.loading() && !this.termsMismatch() && current?.state === 'ReviewRequired'
+        && current.orderId ? current.id : null);
+      shipping.startsPaused.set(this.availability() === 'paused');
+    }, { injector: this.injector });
     this.retained = shipping.restoredStatus$.subscribe({
       next: view => {
         if (view) {
           this.acceptStatus(view);
           if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id);
+        } else if (this.checkout()?.state === 'ReviewRequired' && shipping.separateFrom()?.id === this.checkout()?.id) {
+          this.polling?.unsubscribe();
+          this.checkout.set(null);
+          this.confirmationPending.set(false);
+          this.statusMessage.set('');
+          this.cardNumber?.clear();
+          this.cardExpiry?.clear();
+          this.cardCvc?.clear();
+          this.cardNumberValid.set(false);
+          this.cardExpiryValid.set(false);
+          this.cardCvcValid.set(false);
+          this.cardErrors = null;
+          if (this.paymentFieldsDisabled()) this.checkAvailability();
         } else if (this.checkout() && !this.paymentBlocked()) {
           this.polling?.unsubscribe();
           this.checkout.set(null);
@@ -235,7 +253,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         return;
       }
 
-      const prepared = await lastValueFrom(this.checkoutService.prepareCheckout(selected));
+      const prepared = await lastValueFrom(this.checkoutService.prepareCheckout(selected, this.shipping.separateFrom()));
 
       // Polling can observe a protected state before an earlier request returns.
       if (this.destroyed || this.submissionBlocked()) return;
@@ -243,14 +261,14 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       this.acceptStatus(prepared);
       const current = this.shipping.isCurrent(selected, this.checkoutForm().address().value());
       this.shipping.remember(selected, prepared);
-      if (!current) {
-        this.statusMessage.set('Your saved checkout changed. Review the saved purchase before paying.');
-        return;
-      }
-
       if (prepared.state !== 'Ready') {
         if (prepared.state === 'Preparing' || prepared.state === 'Verifying')
           this.pollStatus(prepared.id);
+        return;
+      }
+
+      if (!current) {
+        this.statusMessage.set('Your saved checkout changed. Review the saved purchase before paying.');
         return;
       }
 
@@ -345,6 +363,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.checkout.set(view);
     // A delayed webhook can leave the saved checkout Ready while the provider is already processing.
     if (view.state === 'Verifying') this.confirmationPending.set(true);
+    this.shipping.updateStatus(this.confirmationPending() && view.state === 'Ready'
+      ? { ...view, state: 'Verifying' } : view);
     const messages: Record<CheckoutView['state'], string> = {
       Preparing: 'Preparing your saved checkout. Please check again shortly.', Ready: this.confirmationPending()
         ? 'Waiting for server confirmation. Check the saved payment status before paying again.'

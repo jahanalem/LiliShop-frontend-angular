@@ -5,7 +5,7 @@ import {
 } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
-import { catchError, map, Observable, of, from, firstValueFrom, switchMap, take, tap } from 'rxjs';
+import { catchError, map, Observable, of, from, firstValueFrom, forkJoin, switchMap, take, tap, timeout } from 'rxjs';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
@@ -99,11 +99,42 @@ export class CheckoutService {
     };
   }
 
-  prepareCheckout(input: CheckoutInput): Observable<CheckoutView> {
+  // Read only. The original identity stays active through quoting, including a reload or an unavailable rate.
+  async checkSeparateOrder(previous: CheckoutView): Promise<boolean> {
+    const key = await this.storageKey();
+    const saved = this.read(key);
+    if (!saved || !previous.orderId || previous.state !== 'ReviewRequired' || saved.checkoutId !== previous.id) {
+      throw new Error('Saved checkout changed');
+    }
+    const { view, availability, mode } = await firstValueFrom(forkJoin({
+      view: this.http.get<CheckoutView>(`${this.baseUrl}checkout/${previous.id}`, this.checkoutOptions()),
+      availability: this.availability(),
+      mode: this.shippingMode(),
+    }).pipe(timeout(30000)));
+    if (await this.storageKey() !== key || this.requireCurrent(key, saved).checkoutId !== previous.id ||
+        view.id !== previous.id || view.orderId !== previous.orderId || view.attemptId !== previous.attemptId ||
+        view.state !== 'ReviewRequired') throw new Error('Check the saved payment again');
+    this.checkTerms(saved, view);
+    return availability?.canStart === true && mode.kind === 'quoted';
+  }
+
+  prepareCheckout(input: CheckoutInput, separateFrom?: CheckoutView | null): Observable<CheckoutView> {
     return from(this.storageKey()).pipe(switchMap(key => {
       const normalized = this.normalize(input);
       const fingerprint = JSON.stringify(normalized);
       const saved = this.read(key);
+      if (separateFrom && saved?.checkoutId === separateFrom.id) {
+        const quote = normalized.shippingQuote;
+        if (!quote || !separateFrom.orderId || separateFrom.state !== 'ReviewRequired' ||
+            quote.requestKey === saved.requestKey || quote.id === separateFrom.shippingQuoteId) {
+          throw { error: { code: 'checkout_input_changed' } };
+        }
+        this.checkTerms(saved, separateFrom);
+        return this.startOrResume(key, { requestKey: quote.requestKey, fingerprint, checkoutId: null }, normalized);
+      }
+      if (separateFrom && (!saved || saved.fingerprint !== fingerprint)) {
+        throw { error: { code: 'checkout_input_changed' } };
+      }
       if (saved && JSON.stringify(this.normalize(JSON.parse(saved.fingerprint))) !== fingerprint) {
         if (saved.checkoutId) throw { error: { code: 'checkout_input_changed' } };
         return this.resolveBeforeChange(key, saved, normalized);

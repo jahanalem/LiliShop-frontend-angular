@@ -14,6 +14,7 @@ export interface DispatchedParcel {
 }
 
 export interface IOrder {
+  paymentStatusCheckoutId?: string | null;
   shippingStatus?: 'NotDispatched' | 'PartiallyDispatched' | 'FullyDispatched' | null;
   parcels?: DispatchedParcel[] | null;
   id            : number;

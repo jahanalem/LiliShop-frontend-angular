@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { TranslatePipe } from 'src/app/core/i18n/translate.pipe';
 import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
@@ -10,29 +11,43 @@ import { CheckoutShipping } from '../checkout-shipping';
 @Component({
   selector: 'app-checkout-shipping-quote',
   standalone: true,
-  imports: [MatButtonModule, MoneyPipe, TranslatePipe],
+  imports: [MatButtonModule, MoneyPipe, TranslatePipe, RouterLink],
   templateUrl: './checkout-shipping-quote.component.html',
   styleUrl: './checkout-shipping-quote.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CheckoutShippingQuoteComponent {
   protected readonly text = TranslationKeys.Checkout.ShippingQuote;
+  protected readonly order = TranslationKeys.Orders.Order;
   protected readonly shipping = inject(CheckoutShipping);
   private readonly checkout = inject(CheckoutService);
-  protected readonly cancelling = signal(false);
-  protected readonly cancelFailed = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly failed = signal(false);
+
+  protected async separate(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.failed.set(false);
+    try {
+      await this.shipping.separateOrder();
+    } catch {
+      this.failed.set(true);
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   protected async cancelSaved(id: string): Promise<void> {
-    if (this.cancelling() || this.shipping.cancellableId() !== id) return;
-    this.cancelling.set(true);
+    if (this.busy() || this.shipping.cancellableId() !== id) return;
+    this.busy.set(true);
     try {
       const result = await firstValueFrom(this.checkout.cancelSavedCheckout(id));
-      this.cancelFailed.set(result?.state !== 'Cancelled');
+      this.failed.set(result?.state !== 'Cancelled');
       this.shipping.checkAgain();
     } catch {
-      this.cancelFailed.set(true);
+      this.failed.set(true);
     } finally {
-      this.cancelling.set(false);
+      this.busy.set(false);
     }
   }
 }

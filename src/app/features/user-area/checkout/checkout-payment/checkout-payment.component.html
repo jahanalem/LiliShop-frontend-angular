@@ -63,7 +63,8 @@
 <p role="status" aria-live="polite">{{ statusMessage() }}</p>
 @if (statusMessage() && !lookupFailed() && checkout()?.state !== 'PaymentVerified') {
   <button mat-stroked-button type="button" [disabled]="loading()" (click)="resumeSavedCheckout()">
-    {{ paymentFieldsDisabled() ? 'Check saved status' : 'Resume saved checkout' }}
+    {{ paymentFieldsDisabled() || checkout()?.state === 'ReviewRequired' || checkout()?.state === 'Verifying'
+        ? 'Check saved status' : 'Resume saved checkout' }}
   </button>
 }
 @if (checkout(); as saved) {

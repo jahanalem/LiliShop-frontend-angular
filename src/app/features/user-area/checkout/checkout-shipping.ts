@@ -9,7 +9,7 @@ import { CheckoutInput, CheckoutView, DeliveryPlan, ShippingQuoteInput, Shipping
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
 type QuoteState =
-  | { kind: 'loading' | 'unavailable' | 'expired' }
+  | { kind: 'loading' | 'unavailable' | 'expired' | 'protected' }
   | { kind: 'ready'; quote: ShippingQuoteView };
 
 const loading: QuoteState = { kind: 'loading' };
@@ -64,10 +64,27 @@ export class CheckoutShipping {
   readonly unsupportedDestination = computed(() => this.mode() === 'quoted'
     && normalizeDeliveryCountryCode(this.address()?.countryCode) !== 'DE');
   readonly cancellableId = signal<string | null>(null);
+  readonly reviewedId = signal<string | null>(null);
+  readonly startsPaused = signal(false);
+  readonly separateFrom = signal<CheckoutView | null>(null);
   readonly mode = computed(() => this.plan().kind);
   readonly saved = computed(() => {
     const plan = this.plan();
     return plan.kind === 'saved' ? plan : null;
+  });
+
+  // A new basket ID, a changed quantity or a different address cannot distinguish a repeat payment.
+  // The server also checks the resolved variants against all of this owner's protected purchases.
+  readonly differentItems = computed(() => {
+    const saved = this.saved();
+    const basket = this.basket();
+    if (!saved || !basket?.items.length || !saved.input.lines.length) return false;
+    const quote = saved.input.shippingQuote;
+    if (quote && !matchesLines(quote, saved.input.lines)) return false;
+    const previous = quote?.lines.map(line => ({ productId: line.productId, productVariantId: line.variantId }))
+      ?? saved.input.lines;
+    return !basket.items.some(item => previous.some(line => line.productId === item.id &&
+      (!item.productVariantId || !line.productVariantId || line.productVariantId === item.productVariantId)));
   });
 
   constructor() {
@@ -103,7 +120,7 @@ export class CheckoutShipping {
     switchMap(([request]) => request
       ? this.checkout.getShippingQuote(request.input).pipe(
           switchMap(quote => this.showUntilExpiry(quote, request.input)),
-          catchError(() => of(unavailable)),
+          catchError(error => of<QuoteState>(error?.error?.code === 'payment_under_review' ? { kind: 'protected' } : unavailable)),
           startWith(loading),
           map(state => ({ request, state })),
         )
@@ -121,15 +138,23 @@ export class CheckoutShipping {
     const state = this.state();
     return state.kind === 'ready' ? state.quote : null;
   });
-  readonly amounts = computed(() => this.saved()?.view ?? this.offer());
+  readonly amounts = computed(() => {
+    const saved = this.saved();
+    return saved && this.matchesSaved() ? saved.view : this.offer();
+  });
+  private readonly matchesSaved = computed(() => {
+    const saved = this.saved();
+    const basket = this.basket();
+    const address = this.address();
+    return !!saved && !!basket && !!address && this.matches(saved.input, basket, address);
+  });
   readonly input = computed<CheckoutInput | null>(() => {
     const saved = this.saved();
     if (saved) {
-      const basket = this.basket();
-      const address = this.address();
+      if (saved.view.state !== 'Ready' && saved.view.state !== 'Preparing') return null;
       const quote = saved.input.shippingQuote;
       if (quote && !matchesLines(quote, saved.input.lines)) return null;
-      return basket && address && this.matches(saved.input, basket, address) ? saved.input : null;
+      return this.matchesSaved() ? saved.input : null;
     }
 
     const quote = this.offer();
@@ -161,10 +186,33 @@ export class CheckoutShipping {
   }
 
   remember(input: CheckoutInput, view: CheckoutView): void {
+    this.separateFrom.set(null);
     this.plan.set({ kind: 'saved', input, view });
   }
 
+  updateStatus(view: CheckoutView): void {
+    const saved = this.saved();
+    if (saved?.view.id === view.id && saved.view.state !== view.state) {
+      this.plan.set({ ...saved, view: { ...saved.view, state: view.state } });
+    }
+  }
+
+  async separateOrder(): Promise<void> {
+    const saved = this.saved();
+    if (!saved || this.reviewedId() !== saved.view.id || !this.differentItems()) return;
+    const available = await this.checkout.checkSeparateOrder(saved.view);
+    if (this.saved() !== saved || this.reviewedId() !== saved.view.id || !this.differentItems()) return;
+    this.startsPaused.set(!available);
+    if (!available) return;
+
+    this.selected.set(null);
+    this.separateFrom.set(saved.view);
+    this.plan.set({ kind: 'quoted' });
+    this.restored.next(null);
+  }
+
   reloadPlan(): void {
+    this.separateFrom.set(null);
     this.selected.set(null);
     this.reload.next();
   }

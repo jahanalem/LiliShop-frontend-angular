@@ -66,6 +66,16 @@ describe('Customer shipping', () => {
     });
   });
 
+  it('keeps a pending payment reachable from My Orders independently of the active basket', async () => {
+    configure();
+    const h = await RouterTestingHarness.create('/orders/12');
+    read('/12').flush({ ...order, status: 'Pending', paymentStatusCheckoutId: 'earlier' });
+    read('/12/invoice').flush(null);
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('a[href="/checkout/success?checkout=earlier"]')).toBeTruthy();
+    http.expectNone(r => r.method !== 'GET');
+  });
+
   it('keeps the accepted amount and distinguishes separate dispatches without claiming delivery', async () => {
     configure();
     const h = await RouterTestingHarness.create('/orders/12');

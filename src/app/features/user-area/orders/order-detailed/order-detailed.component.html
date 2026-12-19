@@ -9,6 +9,12 @@
     [total]="orderDetails.total">
   </app-order-totals>
 
+  @if (orderDetails.paymentStatusCheckoutId; as checkoutId) {
+    <a mat-stroked-button routerLink="/checkout/success" [queryParams]="{ checkout: checkoutId }">
+      {{ TranslationKeys.Checkout.ShippingQuote.CheckPayment | translate }}
+    </a>
+  }
+
   @let text = TranslationKeys.Orders;
   <mat-card class="shipping-progress">
     <mat-card-header>
