@@ -42,7 +42,7 @@ describe('A6 real HTTP and SQL status/recovery', () => {
     cy.get('app-checkout-delivery mat-radio-button').should('not.exist');
     cy.contains('app-checkout-shipping-quote', 'Standard Delivery').should('be.visible');
     cy.get('app-checkout-delivery button[cdkStepperNext]').should('be.disabled');
-    cy.contains('app-checkout-shipping-quote button', 'Accept shipping quote').click();
+    cy.contains('app-checkout-shipping-quote button', 'Accept shipping cost').click();
     cy.get('app-checkout-delivery button[cdkStepperNext]').should('be.enabled').click();
     cy.get('app-checkout-review').should('contain.text', 'Raincoat').and('contain.text', 'Trench coat');
     cy.get('app-order-totals').should('contain.text', '€6.25');

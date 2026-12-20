@@ -13,7 +13,7 @@
         <p>{{ text.DifferentItems | translate }}</p>
       } @else if (shipping.reviewedId() === saved.view.id) {
         <button mat-flat-button type="button" [disabled]="busy()" (click)="separate()">
-          {{ (shipping.startsPaused() ? text.Refresh : text.SeparateOrder) | translate }}
+          {{ (shipping.startsPaused() ? text.Refresh : text.StartNewOrder) | translate }}
         </button>
       }
     } @else if (saved.view.state === 'Verifying') {
@@ -54,7 +54,7 @@
     </p>
     @if (current.kind === 'ready') {
       <button mat-flat-button type="button" [disabled]="!!shipping.input()" (click)="shipping.accept()">
-        {{ (shipping.input() ? text.Accepted : text.Accept) | translate }}
+        {{ (shipping.input() ? text.CostAccepted : text.AcceptCost) | translate }}
       </button>
     } @else if (current.kind !== 'loading') {
       <button mat-stroked-button type="button" (click)="shipping.checkAgain()">{{ text.Refresh | translate }}</button>

@@ -89,6 +89,8 @@ async function setupWeightedVariants() {
       sku: `P49-${size.code.toUpperCase()}`,
       axisSignature: `10:${size.id}`,
       weightGrams,
+      rowVersion: 'AAAAAAAB',
+      packingProfileCode: index === 1 ? 'standard-v1' : null,
       attributeValues: [{
         id: index + 1, productVariantId: variant.id, productAttributeId: sizeAttr.id,
         productAttributeValueId: size.id, isDefining: true
@@ -123,6 +125,47 @@ function pickOption(fixture: ComponentFixture<any>, selectIndex: number, optionT
 }
 
 describe('ProductVariantsEditorComponent (DOM)', () => {
+  it('loads physical fit and sends only the explicit approval with the variant version', async () => {
+    const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
+    const approvals = editor.querySelectorAll<HTMLInputElement>('.parcel-approval input');
+    expect(Array.from(approvals, input => input.checked)).toEqual([false, true]);
+    approvals[0].click();
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+    const [changed, untouched] = variantServiceMock.saveVariants.mock.calls[0][1] as IVariantUpsertRow[];
+    expect(changed).toMatchObject({ id: 5, packingProfileCode: 'standard-v1', rowVersion: 'AAAAAAAB' });
+    expect(untouched).not.toHaveProperty('packingProfileCode');
+  });
+
+  it('allows explicit revocation without changing weight', async () => {
+    const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
+    editor.querySelectorAll<HTMLInputElement>('.parcel-approval input')[1].click();
+    fixture.detectChanges();
+    editor.querySelector<HTMLButtonElement>('.save-variants-button')!.click();
+    const [, revoked] = variantServiceMock.saveVariants.mock.calls[0][1] as IVariantUpsertRow[];
+    expect(revoked).toMatchObject({ id: 6, packingProfileCode: null });
+    expect(revoked).not.toHaveProperty('weightGrams');
+  });
+
+  it('requires a valid weight and a fresh fit check after a physical edit', async () => {
+    const { editor, fixture, component } = await setupWeightedVariants();
+    const approval = editor.querySelectorAll<HTMLInputElement>('.parcel-approval input')[1];
+    const weight = editor.querySelectorAll<HTMLInputElement>('.variant-weight input')[1];
+    editInput(weight, '500');
+    fixture.detectChanges();
+    expect(approval.checked).toBe(false);
+    approval.click();
+    fixture.detectChanges();
+    expect(approval.checked).toBe(true);
+    editor.querySelectorAll<HTMLButtonElement>('.variant-weight button')[1].click();
+    fixture.detectChanges();
+    expect(approval.checked).toBe(false);
+    expect(approval.disabled).toBe(true);
+    component.addRow();
+    fixture.detectChanges();
+    expect(editor.querySelectorAll<HTMLInputElement>('.parcel-approval input')[2].checked).toBe(false);
+  });
+
   it('shows both saved weights and omits them from a price-only batch save', async () => {
     const { editor, fixture, variantServiceMock } = await setupWeightedVariants();
     const weights = editor.querySelectorAll<HTMLInputElement>('.variant-weight input');
@@ -136,6 +179,8 @@ describe('ProductVariantsEditorComponent (DOM)', () => {
     expect(edited).toMatchObject({ id: 5, price: 105, quantityOnHand: 7 });
     expect(untouched).toMatchObject({ id: 6, price: 100, quantityOnHand: 8 });
     expect(edited).not.toHaveProperty('weightGrams');
+    expect(edited).not.toHaveProperty('packingProfileCode');
+    expect(untouched).not.toHaveProperty('packingProfileCode');
     expect(untouched).not.toHaveProperty('weightGrams');
   });
 

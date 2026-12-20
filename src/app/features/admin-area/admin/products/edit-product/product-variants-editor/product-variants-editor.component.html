@@ -95,6 +95,10 @@
     </div>
   }
 
+  @if (rows().length) {
+    <p class="mat-body-small">{{ TranslationKeys.Admin.Products.StandardParcelHelp | translate }}</p>
+  }
+
   @for (row of rows(); track row.key; let rowIndex = $index) {
     <div class="variant-row" [class.row-selected]="row.selected" [class.row-locked]="row.hasOrders">
       <mat-checkbox class="row-select" [checked]="row.selected"
@@ -171,6 +175,12 @@
           </button>
         }
       </mat-form-field>
+
+      <mat-checkbox class="parcel-approval" [checked]="row.packingApproved"
+        [disabled]="!row.packingApproved && !canApprove(row)"
+        (change)="updateRow(rowIndex, { packingApproved: $event.checked, approvalEdited: true })">
+        {{ TranslationKeys.Admin.Products.StandardParcel | translate }}
+      </mat-checkbox>
 
       @if (row.id === 0) {
         <mat-form-field appearance="outline" class="variant-stock">

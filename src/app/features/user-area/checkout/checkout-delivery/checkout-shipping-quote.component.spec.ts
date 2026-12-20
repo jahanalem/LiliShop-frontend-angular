@@ -181,8 +181,10 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(host.querySelector('app-order-totals')?.textContent).toContain('€90.25');
     expect(host.textContent).not.toContain('8.50');
     expect(review().disabled).toBe(true);
+    expect(checkAgain().textContent).toContain(text.AcceptCost);
     checkAgain().click();
     synchronize();
+    expect(checkAgain().textContent).toContain(text.CostAccepted);
     expect(review().disabled).toBe(false);
     expect(setShippingPrice).not.toHaveBeenCalled();
     review().click();
@@ -444,7 +446,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     await restoreReview();
     basket.next(distinct);
     synchronize();
-    expect(checkAgain().textContent).toContain(text.SeparateOrder);
+    expect(checkAgain().textContent).toContain(text.StartNewOrder);
     await checkSeparate(scenario);
     expect(delivery().textContent).toContain(['paused', 'disabled'].includes(scenario) ? text.StartsPaused : text.StatusFailed);
     expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe(scenario === 'tab' ? 'newer' : 'saved');

@@ -47,6 +47,9 @@ interface VariantRow {
   sku: string;
   price: number;
   savedWeightGrams: number | null;
+  rowVersion?: string;
+  packingApproved: boolean;
+  approvalEdited?: boolean;
   /** A null input is set by the Clear weight action. */
   weightInput: string | null;
   quantityOnHand: number;
@@ -72,6 +75,7 @@ interface VariantRow {
     MatIconModule, MatInputModule, MatSelectModule, MatTooltipModule]
 })
 export class ProductVariantsEditorComponent implements OnInit {
+  private readonly standardProfile = 'standard-v1';
   readonly shopCurrency = inject(ShopCurrencyService);
   protected readonly TranslationKeys = TranslationKeys;
 
@@ -193,6 +197,7 @@ export class ProductVariantsEditorComponent implements OnInit {
           : row;
       }));
     }
+    this.rows.update(rows => rows.map(row => row.selections[attributeId]?.length ? this.resetFit(row) : row));
     this.definingAttributeIds.set(next);
     this.dirty.set(true);
   }
@@ -217,6 +222,8 @@ export class ProductVariantsEditorComponent implements OnInit {
       sku: variant.sku,
       price: variant.price,
       savedWeightGrams: variant.weightGrams ?? null,
+      rowVersion: variant.rowVersion,
+      packingApproved: variant.packingProfileCode === this.standardProfile,
       weightInput: variant.weightGrams?.toString() ?? '',
       quantityOnHand: variant.inventory?.quantityOnHand ?? 0,
       isActive: variant.isActive,
@@ -249,8 +256,20 @@ export class ProductVariantsEditorComponent implements OnInit {
   }
 
   updateRow(index: number, patch: Partial<VariantRow>): void {
-    this.rows.update(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+    const fitChanged = 'weightInput' in patch || 'sku' in patch || patch.isActive === false;
+    this.rows.update(rows => rows.map((row, i) => i === index
+      ? { ...(fitChanged ? this.resetFit(row) : row), ...patch } : row));
     this.dirty.set(true);
+  }
+
+  private resetFit(row: VariantRow): VariantRow {
+    return row.packingApproved ? { ...row, packingApproved: false, approvalEdited: true } : row;
+  }
+
+  canApprove(row: VariantRow): boolean {
+    const grams = this.getWeightUpdate(row);
+    const weight = grams === undefined ? row.savedWeightGrams : grams;
+    return row.isActive && weight !== null && Number.isInteger(weight) && weight > 0 && weight <= 2_147_483_647;
   }
 
   setSingleValue(index: number, attributeId: number, valueId: number | null): void {
@@ -263,7 +282,8 @@ export class ProductVariantsEditorComponent implements OnInit {
 
   private setSelection(index: number, attributeId: number, valueIds: number[]): void {
     this.rows.update(rows => rows.map((row, i) => i === index
-      ? { ...row, selections: { ...row.selections, [attributeId]: valueIds } }
+      ? { ...(this.isDefiningAttribute(attributeId) ? this.resetFit(row) : row),
+          selections: { ...row.selections, [attributeId]: valueIds } }
       : row));
     this.dirty.set(true);
   }
@@ -281,6 +301,7 @@ export class ProductVariantsEditorComponent implements OnInit {
       price: this.defaultPrice(),
       savedWeightGrams: null,
       weightInput: '',
+      packingApproved: false,
       quantityOnHand: 0,
       isActive: true,
       position: (Math.max(0, ...rows.map(r => r.position)) + 10),
@@ -447,6 +468,7 @@ export class ProductVariantsEditorComponent implements OnInit {
       price: draft.price,
       savedWeightGrams: null,
       weightInput: draft.weightGrams?.toString() ?? '',
+      packingApproved: false,
       quantityOnHand: draft.quantityOnHand,
       isActive: draft.isActive,
       position: draft.position,
@@ -499,7 +521,7 @@ export class ProductVariantsEditorComponent implements OnInit {
     if (this.selectedCount() === 0) {
       return;
     }
-    this.rows.update(rows => rows.map(row => row.selected ? { ...row, isActive } : row));
+    this.rows.update(rows => rows.map(row => row.selected ? { ...(isActive ? row : this.resetFit(row)), isActive } : row));
     this.dirty.set(true);
   }
 
@@ -573,6 +595,8 @@ export class ProductVariantsEditorComponent implements OnInit {
         sku: row.sku?.trim() ? row.sku.trim() : null,
         price: row.price,
         ...(weightGrams === undefined ? {} : { weightGrams }),
+        ...(row.rowVersion ? { rowVersion: row.rowVersion } : {}),
+        ...(row.approvalEdited ? { packingProfileCode: row.packingApproved ? this.standardProfile : null } : {}),
         isActive: row.isActive,
         position: row.position,
         // Only meaningful for new rows (initial stock); the backend ignores it for existing ones.
@@ -635,7 +659,7 @@ export class ProductVariantsEditorComponent implements OnInit {
       },
       error: (error) => {
         console.error(error);
-        this.errorMessage.set(error?.error?.message
+        this.errorMessage.set(error?.error?.detail ?? error?.error?.message
           ?? this.translationService.translate(TranslationKeys.Admin.Products.VariantsSaveFailed));
       }
     });

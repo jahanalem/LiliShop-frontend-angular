@@ -25,6 +25,8 @@ export interface IProductVariant {
   price: number;
   previousPrice?: number | null;
   axisSignature: string;
+  packingProfileCode?: string | null;
+  rowVersion?: string;
   barcode?: string | null;
   weightGrams?: number | null;
   isActive: boolean;
@@ -65,6 +67,9 @@ export interface IVariantUpsertRow {
   price: number;
   previousPrice?: number | null;
   barcode?: string | null;
+  /** Omit for unrelated changes. Null explicitly revokes a packing approval. */
+  packingProfileCode?: string | null;
+  rowVersion?: string;
   /** Omit to keep the saved weight, or send null to clear it. */
   weightGrams?: number | null;
   isActive: boolean;
