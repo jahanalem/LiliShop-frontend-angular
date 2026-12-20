@@ -98,6 +98,12 @@
             <mat-icon>image_search</mat-icon>
             <span>Filter-Aware Photos</span>
           </a>
+          <a class="lili-btn lili-btn--ghost"
+            href="https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0073_LiliShop_Package_B_Shipping_and_Order_Management_Guide_EN.md"
+            target="_blank" rel="noopener">
+            <mat-icon>local_shipping</mat-icon>
+            <span>Shipping &amp; Order Management</span>
+          </a>
         </div>
       </div>
 
@@ -142,10 +148,38 @@
 
       <!-- ------------------------------------------ feature card grid -->
       <p class="lili-features__context">
-        The latest checkout and recovery work is sandbox-validated, with live activation still pending;
-        the live demo may show an earlier version.
+        Checkout and shipping have been tested successfully in the Azure sandbox with Stripe test payments.
+        Live payments remain disabled.
       </p>
       <div class="lili-features" role="list">
+        <article class="lili-feature lili-feature--new" role="listitem">
+          <span class="lili-feature__icon" aria-hidden="true"><mat-icon>calculate</mat-icon></span>
+          <h3 class="lili-feature__title">
+            <span>Smart Shipping Quotes</span><span class="about-badge">New</span>
+          </h3>
+          <p class="lili-feature__text">
+            Before payment, the server checks the destination, item weights, available stock and parcel limits.
+            Customers get a time-limited quote. Once they place the order, the shipping cost stays fixed.
+          </p>
+          <a class="lili-feature__link"
+            href="https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0073_LiliShop_Package_B_Shipping_and_Order_Management_Guide_EN.md"
+            target="_blank" rel="noopener noreferrer">How shipping quotes work</a>
+        </article>
+
+        <article class="lili-feature lili-feature--new" role="listitem">
+          <span class="lili-feature__icon" aria-hidden="true"><mat-icon>local_shipping</mat-icon></span>
+          <h3 class="lili-feature__title">
+            <span>Shipment &amp; Order Management</span><span class="about-badge">New</span>
+          </h3>
+          <p class="lili-feature__text">
+            SuperAdmins can split an order into parcels, confirm each packed weight and record carrier handover.
+            Customers can see which items have shipped and find tracking numbers when available.
+          </p>
+          <a class="lili-feature__link"
+            href="https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0073_LiliShop_Package_B_Shipping_and_Order_Management_Guide_EN.md"
+            target="_blank" rel="noopener noreferrer">Explore packing and dispatch</a>
+        </article>
+
         <article class="lili-feature lili-feature--new" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>account_balance_wallet</mat-icon></span>
           <h3 class="lili-feature__title">
@@ -356,6 +390,7 @@
             <div class="feature-category">
               <h4>🛒 Purchasing &amp; Account Management</h4>
               <ul>
+                <li>Review and accept the Standard Delivery cost before payment, then follow each parcel in My Orders.</li>
                 <li>Pay by card through Stripe, with 3D Secure / Strong Customer Authentication (SCA) support.</li>
                 <li>Keep the same saved checkout across reloads or interrupted responses, and resume it to check server-verified payment status.</li>
                 <li>Review purchased prices, saved shipping cost, total and currency in order history. Historical values that were not saved remain explicitly unavailable.</li>
@@ -436,6 +471,7 @@
                 <li>Full CRUD (Create, Read, Update, Delete) capabilities for products.</li>
                 <li>View, search (by name), and sort the product list using various data columns.</li>
                 <li>Assign one or more images to each product, with images hosted on Cloudinary.</li>
+                <li>Administrators and SuperAdmins can enter variant weights and approve items for standard parcels in the product editor.</li>
                 <li>Manage product brands and types with full CRUD functionality.</li>
                 <li>Translate product, brand, and category names into any supported language from a dedicated translations UI.</li>
               </ul>
@@ -485,6 +521,7 @@
             <div class="feature-category">
               <h4>🔄 Order Processing &amp; Recovery</h4>
               <ul>
+                <li>SuperAdmins can filter the dispatch queue to find orders ready to pack or parcels awaiting handover.</li>
                 <li>SuperAdmins can inspect the processing queue, completed product lines, invoice-email state and recorded audit history.</li>
                 <li>Eligible idle failures can be retried with a written reason and a current revision check. Completed work is recognized; conflicting evidence requires review.</li>
                 <li>Uncertain invoice-email delivery is held for review rather than automatically resent, with its status shown separately from inventory and invoice progress.</li>
@@ -513,6 +550,43 @@
               <ul>
                 <li>Integrate the Printess Editor within the admin panel, allowing for the export of designs as PDF or image files, with live render-status updates streamed over SignalR.</li>
                 <li>View and manage messages received from users via the 'Contact Us' page.</li>
+              </ul>
+            </div>
+          </ng-template>
+        </mat-expansion-panel>
+
+        <mat-expansion-panel>
+          <mat-expansion-panel-header>
+            <mat-panel-title>LiliShop: Shipping &amp; Order Management</mat-panel-title>
+          </mat-expansion-panel-header>
+          <ng-template matExpansionPanelContent>
+            <p class="feature-intro">
+              A customer can pay for one order and receive it in several parcels. LiliShop keeps the agreed
+              shipping cost fixed and records each handover separately.
+              <a href="https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0073_LiliShop_Package_B_Shipping_and_Order_Management_Guide_EN.md"
+                target="_blank" rel="noopener noreferrer">Read the full Package B guide</a>.
+            </p>
+            <div class="feature-category">
+              <h4>📦 Smart Shipping &amp; Eligibility</h4>
+              <ul>
+                <li>Each variant needs a weight and approval for the standard packing profile. Weight alone cannot tell us whether an item fits.</li>
+                <li>For deliveries within Germany, the server applies configured rates and checks the item count and total weight, including packaging.</li>
+                <li>Checkout checks the quote again when the customer submits the order. An expired quote or a changed basket requires a fresh quote.</li>
+              </ul>
+            </div>
+            <div class="feature-category">
+              <h4>🚚 Packing &amp; Dispatch Management</h4>
+              <ul>
+                <li>Once payment is verified and order processing is complete, SuperAdmins can assign items to parcels up to the quantity purchased and processed.</li>
+                <li>They confirm the actual packed weight and name the carrier after handover. LiliShop records the dispatch time.</li>
+                <li>Revision checks catch conflicting edits. Retrying the same action after a lost response keeps a single audit entry.</li>
+              </ul>
+            </div>
+            <div class="feature-category">
+              <h4>📋 Customer Shipment Visibility</h4>
+              <ul>
+                <li>My Orders shows whether none, some or all of the items have been dispatched, separately from payment and order processing.</li>
+                <li>Order details list the items in each dispatched parcel, the carrier, the dispatch date and any tracking number.</li>
               </ul>
             </div>
           </ng-template>
@@ -677,6 +751,7 @@
               <li><strong>Database:</strong> Microsoft SQL Server with Entity Framework Core for data access.</li>
               <li><strong>Catalog Model:</strong> an attribute/variant model where variation axes are admin-managed data, with a canonical axis signature per variant enforced by a unique index.</li>
               <li><strong>Attribute-Aware Photos:</strong> a many-to-many join tags product photos with existing attribute values (unique-indexed, cascade from the photo); filtered shop cards and the product gallery resolve the best-matching image in a single index-backed query, kept strictly separate from variant eligibility.</li>
+              <li><strong>Shipping quotes</strong> bind the customer, address, basket and rate revision to one offer. The server accepts it once, even if two tabs submit it.</li>
               <li><strong>Inventory:</strong> an append-only movement ledger, time-limited reservations and guarded stock updates, with durable per-line progress for recoverable order processing.</li>
               <li><strong>Invoicing:</strong> saved financial snapshots and sequential numbering allocated in the invoice transaction; QuestPDF renders localized PDFs, including right-to-left cultures.</li>
               <li><strong>Payment Processing:</strong> Stripe with 3D Secure / SCA support, durable webhook intake and server verification against the saved amount, currency and purchase association.</li>
