@@ -1,4 +1,4 @@
-<app-nav-bar></app-nav-bar>
+<app-nav-bar [withdrawalEnabled]="returns.policy()?.enabled === true"></app-nav-bar>
 @defer (on viewport) {
   <app-footer></app-footer>
 } @placeholder {

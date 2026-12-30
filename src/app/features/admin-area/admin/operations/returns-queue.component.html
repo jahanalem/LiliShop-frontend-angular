@@ -1,0 +1,80 @@
+<app-ops-nav />
+<h1>{{t('Queue')}}</h1>
+@if (selected(); as c) {
+  <button mat-button [disabled]="busy() || error()==='Uncertain'" (click)="load()">{{t('Back')}}</button>
+  <app-return-detail [detail]="c" [staff]="true" [balances]="balances" (saved)="open(c.id)" />
+  <section class="panel">
+    <h3>{{t('Decision')}}</h3>
+    <fieldset [disabled]="busy() || error()==='Uncertain'">
+      <label>{{t('Action')}}<select [ngModel]="action" (ngModelChange)="reset(); action=$event" data-cy="action">
+        <option value="">—</option>
+        @for (a of actions(c); track a) { <option [value]="a">{{t(a)}}</option> }
+      </select></label>
+      @if (action==='Match') {
+        <label>{{t('Order')}}<input type="number" min="1" [(ngModel)]="orderId"></label>
+      }
+      @if (action==='Classify') {
+        <label>{{t('Route')}}<select [(ngModel)]="classification">
+          @for (k of kinds; track k) { <option [value]="k">{{t(k)}}</option> }
+        </select></label>
+      }
+      @if (action==='Escalate') {
+        <label>{{t('ReviewAt')}}<input type="datetime-local" [(ngModel)]="review"></label>
+      }
+      @if (resolving) {
+        <p class="attention">{{t('CheckDelivery')}}</p>
+        <label>{{t('Message')}}<select [(ngModel)]="messageId">
+          <option value="">—</option>
+          @for (m of unresolved(c); track m.id) {
+            <option [value]="m.id">{{t(m.kind)}} · {{date(m.publishedAt)}} · {{t('Mail'+m.state)}} · {{m.attempts}}</option>
+          }
+        </select></label>
+      }
+      @if (picking) {
+        <p>{{t('AssessmentHelp')}}</p>
+        @for (l of lines(c); track key(l)) {
+          <label>{{l.name}} · {{l.orderItemId}} · <bdi>{{l.shipmentId}}</bdi> · {{t('Available')}} {{l.available}}
+            <input type="number" min="0" [max]="l.available" [(ngModel)]="counts[key(l)]">
+          </label>
+        }
+      }
+      @if (notifying) {
+        <label>{{t('Instructions')}}<textarea rows="4" maxlength="2000" [(ngModel)]="instructions"></textarea></label>
+      }
+      <label>{{t('Reason')}}<input maxlength="300" [(ngModel)]="reason"></label>
+      <label><input type="checkbox" [(ngModel)]="verified"> {{t('Verify')}}</label>
+    </fieldset>
+    <button mat-flat-button (click)="apply(c)" [disabled]="busy()">{{t('Save')}}</button>
+  </section>
+} @else {
+  <details>
+    <summary>{{t('OtherChannel')}}</summary>
+    <app-declaration [staff]="true" (saved)="load()"/>
+  </details>
+  <fieldset [disabled]="busy()">
+    <div class="fields">
+      <label>{{t('Type')}}<select [(ngModel)]="kind" (ngModelChange)="load()">
+        <option value="">—</option>
+        @for (k of kinds; track k) { <option [value]="k">{{t(k)}}</option> }
+      </select></label>
+      <label>{{t('Status')}}<select [(ngModel)]="state" (ngModelChange)="load()">
+        <option value="">—</option>
+        @for (s of states; track s) { <option [value]="s">{{t(s)}}</option> }
+      </select></label>
+    </div>
+    <label><input type="checkbox" [(ngModel)]="urgent" (ngModelChange)="load()"> {{t('Urgent')}}</label>
+    <button mat-button (click)="load()">{{t('Refresh')}}</button>
+    @for (row of rows(); track row.id) {
+      <article>
+        <strong>{{t(row.route)}} · {{t(row.state)}} · {{row.orderId || '—'}}</strong>
+        <p>{{t('Received')}} {{date(row.receivedAt)}} · {{t('ReviewAt')}} {{date(row.reviewAt)}}</p>
+        @if (row.repayBy) { <p>{{t('RepayBy')}} {{row.repayBy}}</p> }
+        @if (row.urgent) { <p class="attention">{{t('Urgent')}}</p> }
+        @if (row.mailReview) { <p class="attention">{{t('MailReview')}}</p> }
+        <button mat-button data-cy="case" (click)="open(row.id)"><bdi>{{row.reference}}</bdi></button>
+      </article>
+    } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
+    @if (more()) { <button mat-button (click)="load(rows().at(-1)?.cursor)">{{t('More')}}</button> }
+  </fieldset>
+}
+@if (error()) { <p role="alert">{{t(error())}}</p> }

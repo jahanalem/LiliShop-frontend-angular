@@ -1,4 +1,5 @@
 
+import { ReturnsService } from 'src/app/core/services/returns.service';
 import { RouterModule } from '@angular/router';
 import { ChangeDetectionStrategy, Component, inject, OnInit, Renderer2 } from '@angular/core';
 import { NavBarComponent } from 'src/app/shared/components/nav-bar/nav-bar.component';
@@ -14,6 +15,7 @@ import { FooterComponent } from 'src/app/shared/components/footer/footer.compone
 })
 export class UserLayoutComponent implements OnInit {
 
+  protected readonly returns = inject(ReturnsService);
   private renderer2 = inject(Renderer2);
 
   constructor() {

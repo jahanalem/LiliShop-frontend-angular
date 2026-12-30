@@ -1,0 +1,77 @@
+<section class="panel" data-cy="declaration">
+  <h2>{{ t(staff ? 'OtherChannel' : orderId ? 'Queue' : 'Withdraw') }}</h2>
+  @if (receipt(); as response) {
+    <div role="status" data-cy="receipt">
+      <strong>{{ t('Recorded') }}</strong>
+      <p>{{ t('Reference') }} <bdi>{{response.reference}}</bdi></p>
+      <p>{{ t('Received') }} <bdi>{{date(response.receivedAt)}}</bdi></p>
+      <p>{{ t('Separate') }}</p>
+    </div>
+    <button mat-button (click)="another()">{{t(staff ? 'New' : 'Repeat')}}</button>
+  } @else if (api.policy()?.enabled) {
+    @if (kind === 'Withdrawal') { <p class="literal">{{api.policy()?.content}}</p> }
+    @if (kind === 'Voluntary') { <p class="literal">{{api.policy()?.voluntaryTerms}}</p> }
+    @if (review(); as draft) {
+      <h3>{{t('Review')}}</h3>
+      <dl>
+        <dt>{{t('Type')}}</dt><dd>{{t(draft.kind)}} · {{t(draft.full ? 'Full' : 'Part')}}</dd>
+        @if (staff) {
+          <dt>{{t('Channel')}}</dt><dd>{{t(channel==='Email' ? 'EmailChannel' : channel)}} · {{culture}}</dd>
+          <dt>{{t('Received')}}</dt><dd>{{date(draft.receivedAt)}}</dd>
+          <dt>{{t('Declared')}}</dt><dd>{{date(draft.declaredAt)}}</dd>
+        }
+        <dt>{{t('Name')}}</dt><dd class="literal">{{draft.name}}</dd>
+        <dt>{{t('Email')}}</dt><dd><bdi>{{draft.email}}</bdi></dd>
+        <dt>{{t('Contract')}}</dt><dd class="literal">{{orderId}} {{draft.contract}}</dd>
+        <dt>{{t('Statement')}}</dt><dd class="literal">{{draft.statement}}</dd>
+      </dl>
+      @for (l of draft.items; track key(l)) {
+        <p>{{t('Parcel')}} <bdi>{{l.shipmentId}}</bdi> · {{t('Line')}} {{l.orderItemId}} × {{l.quantity}}</p>
+      }
+      <div class="actions">
+        <button mat-button [disabled]="busy() || error()==='Uncertain'" (click)="review.set(null); error.set('')">{{t('Edit')}}</button>
+        <button mat-flat-button data-cy="confirm" [disabled]="busy()" (click)="confirm()">{{t(staff ? 'Record' : draft.kind==='Withdrawal' ? 'Confirm' : 'Submit')}}</button>
+      </div>
+    } @else {
+      @if (orderId || staff) {
+        <label>{{t('Type')}}<select [(ngModel)]="kind" data-cy="kind">
+          <option value="Withdrawal">{{t('Withdrawal')}}</option>
+          @if (api.policy()?.voluntary) { <option value="Voluntary">{{t('Voluntary')}}</option> }
+          <option value="Defect">{{t('Defect')}}</option>
+          <option value="WrongDelivery">{{t('WrongDelivery')}}</option>
+        </select></label>
+      }
+      @if (staff) {
+        <div class="fields">
+          <label>{{t('Channel')}}<select [(ngModel)]="channel">
+            @for (ch of ['Post','Email','Phone','InPerson']; track ch) { <option [value]="ch">{{t(ch==='Email' ? 'EmailChannel' : ch)}}</option> }
+          </select></label>
+          <label>{{t('Language')}}<select [(ngModel)]="culture">
+            @for (lang of ['en','de','fa']; track lang) { <option [value]="lang">{{lang}}</option> }
+          </select></label>
+          <label>{{t('Received')}} *<input type="datetime-local" step="1" [(ngModel)]="received"></label>
+          <label>{{t('Declared')}}<input type="datetime-local" step="1" [(ngModel)]="declared"></label>
+        </div>
+      }
+      <div class="fields">
+        <label>{{t('Name')}}<input maxlength="200" autocomplete="name" [(ngModel)]="name" data-cy="name"></label>
+        <label>{{t('Email')}}<input maxlength="254" type="email" autocomplete="email" [(ngModel)]="email" data-cy="email"></label>
+      </div>
+      <label>{{t('Contract')}} {{orderId}}<textarea maxlength="600" [(ngModel)]="contract" data-cy="contract"></textarea></label>
+      <label><input type="checkbox" [(ngModel)]="full" data-cy="full"> {{t('Full')}}</label>
+      @if (!full) {
+        <p>{{t('PartHelp')}}</p>
+        <div class="fields">
+          @for (line of balances; track key(line)) {
+            <label>{{line.name}} · {{t('Parcel')}} <bdi>{{line.shipmentId}}</bdi> · {{t('Available')}} {{line.available}}
+              <input type="number" min="0" [max]="line.available" [disabled]="!line.available" [(ngModel)]="counts[key(line)]">
+            </label>
+          }
+        </div>
+      }
+      <label>{{t('Statement')}}<textarea maxlength="4000" rows="4" data-cy="statement" [(ngModel)]="statement"></textarea></label>
+      <button mat-flat-button data-cy="review" (click)="prepare()">{{t('Review')}}</button>
+    }
+    @if (error()) { <p role="alert">{{t(error())}}</p> }
+  } @else if (api.policy() !== undefined) { <p role="status">{{t('Paused')}}</p> }
+</section>

@@ -1,3 +1,4 @@
+import { operationsText } from 'src/app/core/i18n/operations-text';
 import { AsyncPipe } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { MatToolbarModule } from '@angular/material/toolbar';
@@ -10,7 +11,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { RouterModule } from '@angular/router';
 
 import { Observable, of, startWith, Subject, switchMap, takeUntil } from 'rxjs';
-import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { BasketService } from '../../../core/services/basket.service';
 import { AccountService } from '../../../core/services/account.service';
 import { AuthorizationService } from '../../../core/services/authorization.service';
@@ -59,6 +60,9 @@ export class NavBarComponent implements OnInit, OnDestroy {
   hasAccessToAdminPanel = signal<boolean>(false);
 
   destroy$: Subject<void> = new Subject<void>();
+
+  readonly withdrawalEnabled = input(false);
+  protected withdrawalLink() { return operationsText(this.translationService,'RWithdraw'); }
 
   private authorizationService = inject(AuthorizationService);
   private accountService       = inject(AccountService);

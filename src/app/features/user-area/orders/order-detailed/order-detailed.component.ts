@@ -1,3 +1,4 @@
+import { OrderReturnsComponent } from 'src/app/shared/components/returns/order-returns.component';
 import { AfterSaleOrderComponent } from 'src/app/shared/components/after-sale-order/after-sale-order.component';
 import { OrderTotalsComponent } from 'src/app/shared/components/order-totals/order-totals.component';
 import { BasketSummaryComponent } from 'src/app/shared/components/basket-summary/basket-summary.component';
@@ -26,7 +27,7 @@ import { TranslationService } from 'src/app/core/i18n/translation.service';
     styleUrls: ['./order-detailed.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: true,
-  imports: [AfterSaleOrderComponent, TranslatePipe, RouterModule, OrderTotalsComponent, BasketSummaryComponent, MatCardModule, MatButtonModule, MatIconModule, DatePipe]
+  imports: [AfterSaleOrderComponent, OrderReturnsComponent, TranslatePipe, RouterModule, OrderTotalsComponent, BasketSummaryComponent, MatCardModule, MatButtonModule, MatIconModule, DatePipe]
 })
 export class OrderDetailedComponent {
   protected readonly TranslationKeys = TranslationKeys;

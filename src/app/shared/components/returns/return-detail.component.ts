@@ -1,0 +1,37 @@
+import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { Capacity, ReturnCase } from 'src/app/core/services/returns.service';
+import { CaseWriter } from './return-display';
+
+@Component({
+  selector:'app-return-detail', standalone:true, imports:[FormsModule, MatButtonModule],
+  styleUrls:['./returns.scss'], templateUrl:'./return-detail.component.html'
+})
+export class ReturnDetailComponent extends CaseWriter {
+  @Input({required:true}) detail!:ReturnCase;
+  @Input() staff = false;
+  @Input() balances:Capacity[] = [];
+  @Output() saved = new EventEmitter<void>();
+  kind = 'Sending';
+  status = 'Reported';
+  occurred = '';
+  source = '';
+  reference = '';
+  parcel = '';
+  get shipments() { return Array.from(new Set(this.balances.map(l=>l.shipmentId))); }
+
+  save() {
+    const occurredAt = this.iso(this.occurred);
+    const shipmentId = this.kind==='Delivery' ? this.parcel : undefined;
+    if (!occurredAt && this.status==='Verified' || !this.reference.trim() || !this.source.trim() || shipmentId === '') {
+      this.error.set('Invalid');
+      return;
+    }
+    const last = this.detail.evidence.find(f => f.kind === this.kind && f.status !== 'Superseded' &&
+      (f.shipmentId ?? undefined) === shipmentId);
+    this.submit(this.detail.id, 'evidence', {expectedRevision:this.detail.revision,
+      kind:this.kind, status:this.status, occurredAt, shipmentId, source:this.source,
+      reference:this.reference, supersedesId:last?.id}, this.staff, () => this.saved.emit());
+  }
+}

@@ -6,6 +6,7 @@ import { OperationsControlsComponent } from './operations-controls.component';
 
 export const OPERATIONS_ROUTES: Routes = [
   {path:'',pathMatch:'full',redirectTo:'checkouts'},
+  {path:'returns',loadComponent:()=>import('./returns-queue.component').then(m=>m.ReturnsQueueComponent)},
   {path:'cases',loadComponent:()=>import('./case-queue.component').then(m=>m.CaseQueueComponent)},
   {path:'controls',component:OperationsControlsComponent},
   {path:'audit',component:OperationsListComponent,data:{kind:'audit'}},

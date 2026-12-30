@@ -84,7 +84,7 @@ export class OperationsIdComponent { @Input() value: string|number|null|undefine
 
 export class OperationsNavComponent {
 
-  tabs = [{key:'CaseQueue',path:'/admin/operations/cases'},{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
+  tabs = [{key:'RQueue',path:'/admin/operations/returns'},{key:'CaseQueue',path:'/admin/operations/cases'},{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
 
 }
 

@@ -143,6 +143,11 @@
   </mat-sidenav>
 
   <mat-sidenav-content class="ls-shell__content">
+    @if (withdrawalEnabled()) {
+      <div style="text-align:center;padding-block:.5rem">
+        <a mat-stroked-button routerLink="/withdrawal">{{ withdrawalLink() }}</a>
+      </div>
+    }
     <router-outlet></router-outlet>
   </mat-sidenav-content>
 </mat-sidenav-container>

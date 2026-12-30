@@ -11,6 +11,7 @@
 
   @if (orderDetails.hasAfterSaleAccount) {
     <app-after-sale-order [orderId]="orderDetails.id" />
+    <app-order-returns [orderId]="orderDetails.id" />
   }
 
   @if (orderDetails.paymentStatusCheckoutId; as checkoutId) {

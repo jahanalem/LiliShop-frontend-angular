@@ -1,0 +1,86 @@
+@let c = detail;
+<article>
+  <h3>{{t(c.kind)}} · {{t(c.state)}}</h3>
+  <p>{{t('Reference')}} <bdi>{{c.reference}}</bdi></p>
+  <p>{{t('Received')}} {{date(c.receivedAt)}} · {{t('Route')}} {{t(c.route)}}</p>
+  <p>{{t('Separate')}}</p>
+  @if (staff) {
+    <p>{{t('Order')}} {{c.orderId || '—'}} · {{t(c.channel==='Email' ? 'EmailChannel' : c.channel || '')}} · {{c.policyRevision}}</p>
+    <p>{{t('Declared')}} {{date(c.declaredAt)}} · {{t('ReviewAt')}} {{date(c.reviewAt)}}</p>
+    @if (c.original; as a) {
+      <details>
+        <summary>{{t('Original')}} · {{t(a.full ? 'Full' : 'Part')}} · {{a.culture}}</summary>
+        <p class="literal">{{a.name}} · <bdi>{{a.email}}</bdi></p>
+        @if (a.activatedAt) { <p>{{t('Activation')}} {{date(a.activatedAt)}}</p> }
+        <p class="literal">{{a.contract}}</p>
+        <p class="literal">{{a.statement}}</p>
+        @for (l of a.items || []; track $index) {
+          <p>{{l.shipmentId}} · {{t('Line')}} {{l.orderItemId}} × {{l.quantity}}</p>
+        }
+      </details>
+    } @else { <p role="alert">{{t('KeyMissing')}}</p> }
+    @if (c.deadlines.urgent) { <p class="attention">{{t('Urgent')}}</p> }
+    @if (c.state==='Accepted' || c.state==='Partial') { <p>{{t('Warehouse')}}</p> }
+    @if (c.state!=='Declined') { <p>{{t('Settlement')}}</p> }
+  }
+  @for (l of c.items; track key(l)) {
+    <p>{{t('Line')}} {{l.orderItemId}} · <bdi>{{l.shipmentId}}</bdi> · {{t('Requested')}} {{l.requested}}
+      @if (l.state!=='Released') { · {{t(c.state==='NoReturn' ? 'NoReturn' : l.state)}} {{l.requested - l.released}} } · {{t('Released')}} {{l.released}}</p>
+  }
+  @if (c.instructions) { <h4>{{t('Instructions')}}</h4><p class="literal">{{c.instructions}}</p> }
+  @if (staff) {
+    <h4>{{t('Estimates')}}</h4>
+    <p>{{t(c.deadlines.basis)}}</p>
+    <dl>
+      <dt>{{t('WithdrawalBy')}}</dt><dd>{{c.deadlines.withdrawalBy || '—'}}</dd>
+      <dt>{{t('LongStop')}}</dt><dd>{{c.deadlines.longStop || '—'}}</dd>
+      <dt>{{t('SendBackBy')}}</dt><dd>{{c.deadlines.sendBackBy || '—'}}</dd>
+      <dt>{{t('RepayBy')}}</dt><dd>{{c.deadlines.repayBy || '—'}}</dd>
+    </dl>
+    @if (c.deadlines.collectionOffered) { <p>{{t('CollectionOffered')}}</p> }
+    @if (c.deadlines.sendingProved) { <p>{{t('SendingProved')}}</p> }
+  }
+  <details>
+    <summary>{{t('History')}}</summary>
+    @for (h of c.history; track h.id) {
+      <p>{{date(h.recordedAt)}} · {{t(h.action)}} @if (staff) { · {{h.actorId}} · {{h.reason}} }</p>
+    }
+    @for (m of c.notices; track m.id) {
+      <p>{{date(m.publishedAt)}} · {{t(m.kind)}} · {{t('Mail'+m.state)}}</p>
+    }
+  </details>
+  @if (c.orderId) {
+    <h4>{{t('Evidence')}}</h4>
+    @for (e of c.evidence; track e.id) {
+      <p>{{t(e.kind)}} {{e.shipmentId}} · {{date(e.occurredAt)}} · {{t(e.status)}}
+        @if (staff) { · {{e.source}} · {{e.reference}} · {{e.actorId}} }
+      </p>
+    }
+    <details>
+      <summary>{{t('AddEvidence')}}</summary>
+      <fieldset [disabled]="busy() || error()==='Uncertain'" class="fields">
+        <label>{{t('Type')}}<select [(ngModel)]="kind">
+          @for (k of staff ? ['Sending','Delivery','Information','CollectionOffered','Collected'] : ['Sending','Delivery']; track k) {
+            <option [value]="k">{{t(k)}}</option>
+          }
+        </select></label>
+        @if (kind==='Delivery') {
+          <label>{{t('Parcel')}}<select [(ngModel)]="parcel">
+            <option value="">—</option>
+            @for (id of shipments; track id) { <option [value]="id">{{id}}</option> }
+          </select></label>
+        }
+        <label>{{t('Status')}}<select [(ngModel)]="status">
+          <option value="Reported">{{t('Reported')}}</option>
+          <option value="Disputed">{{t('Disputed')}}</option>
+          @if (staff) { <option value="Verified">{{t('Verified')}}</option> }
+        </select></label>
+        <label>{{t('Occurred')}}<input type="datetime-local" step="1" [(ngModel)]="occurred"></label>
+        <label>{{t('Source')}}<input maxlength="80" [(ngModel)]="source"></label>
+        <label>{{t('Proof')}}<input maxlength="300" [(ngModel)]="reference"></label>
+      </fieldset>
+      <button mat-flat-button (click)="save()" [disabled]="busy()">{{t('Save')}}</button>
+      @if (error()) { <p role="alert">{{t(error())}}</p> }
+    </details>
+  }
+</article>

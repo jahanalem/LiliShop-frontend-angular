@@ -9,6 +9,7 @@ export const USER_LAYOUT_ROUTES: Routes = [
     data: { breadcrumb: 'Nav.Home' },
     children: [
       { path: '', redirectTo: 'shop', pathMatch: 'full' },
+      { path: 'withdrawal', loadComponent: () => import('src/app/shared/components/returns/declaration.component').then(m => m.DeclarationComponent), data: {breadcrumb: { skip:true }} },
       { path: 'shop', loadChildren: () => import('./shop/shop.routes').then(m => m.SHOP_ROUTES), data: { breadcrumb: 'Nav.Shop' } },
       { path: 'basket', loadChildren: () => import('./basket/basket.routes').then(m => m.BASKET_ROUTES), data: { breadcrumb: 'Nav.MyCart' } },
       { path: 'checkout', canMatch: [authGuard], loadChildren: () => import('./checkout/checkout.routes').then(m => m.CHECKOUT_ROUTES), data: { breadcrumb: 'Checkout.Title' } },
