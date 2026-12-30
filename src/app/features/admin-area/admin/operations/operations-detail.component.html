@@ -39,6 +39,11 @@
 
       <div id="order-parcels" tabindex="-1">
         @if (d.flowVersion === 1) {
+          @if (caseOrder() === d.id) {
+            <app-after-sale-order [orderId]="d.id" [admin]="true" (changed)="refresh()" />
+          } @else {
+            <button type="button" mat-stroked-button (click)="caseOrder.set(d.id)">{{ 'CaseOrder' | opsText }}</button>
+          }
           <app-order-parcels [orderId]="d.id" />
         } @else {
           <p class="muted">{{ 'HistoricalOrder' | opsText }}</p>
@@ -67,4 +72,3 @@
   }
 
 </section>
-

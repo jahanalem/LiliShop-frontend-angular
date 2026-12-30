@@ -29,6 +29,7 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
   readonly retry = signal<ParcelRequest | null>(null);
   readonly packing = signal<string | null>(null);
   readonly handover = signal<string | null>(null);
+  custody: 'begin-handover' | 'abort-handover' | 'unpack-void' | null = null;
   carrier = '';
   trackingNumber = '';
   confirmed = false;
@@ -72,6 +73,7 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     this.voiding.set(parcel);
     this.packing.set(null);
     this.handover.set(null);
+    this.custody = null;
     this.carrier = '';
     this.trackingNumber = '';
     this.confirmed = false;
@@ -118,20 +120,35 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     } });
   }
 
+  startCustody(id: string, action: 'begin-handover' | 'abort-handover' | 'unpack-void'): void {
+    this.startHandover(id);
+    this.custody = action;
+  }
+
+  saveCustody(): void {
+    const plan = this.plan();
+    const parcel = plan?.parcels.find(p => p.id === this.handover());
+    if (!plan?.fenced || !parcel || !this.custody || this.busy() || this.retry() || !this.confirmed || !this.reason.trim()) return;
+    this.send({ kind: this.custody, parcel: parcel.id, command: {
+      commandId: crypto.randomUUID(), expectedRevision: plan.revision, reason: this.reason.trim(),
+      token: parcel.handoverToken ?? undefined, custodyVerified: true,
+    } });
+  }
+
   startHandover(id: string): void {
     this.resetForm();
     this.handover.set(id);
   }
 
   canRecord(plan: ShipmentPlan, parcel: ShipmentDetail): boolean {
-    if (parcel.state === 'Packed') return !plan.blockReason && !!plan.shipping?.awaitingHandover;
+    if (parcel.state === 'Packed') return plan.fenced ? !!parcel.handoverToken : !plan.blockReason && !!plan.shipping?.awaitingHandover;
     return parcel.state === 'Dispatched' && !plan.history.some(entry =>
       entry.shipmentId === parcel.id && entry.action === 'DispatchIssue');
   }
 
   validHandover(parcel: ShipmentDetail): boolean {
     if (parcel.state === 'Dispatched') return !!this.reason.trim() && this.reason.length <= 300;
-    return this.confirmed && !!this.carrier.trim() && this.carrier.length <= 100 && this.trackingNumber.length <= 120;
+    return this.confirmed && (!parcel.handoverToken || !!this.reason.trim()) && !!this.carrier.trim() && this.carrier.length <= 100 && this.trackingNumber.length <= 120;
   }
 
   saveHandover(): void {
@@ -146,6 +163,7 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
       this.send({ kind: 'dispatch', parcel: parcel.id, command: {
         ...identity, carrier: this.carrier.trim(), trackingNumber: this.trackingNumber.trim() || null,
         handoverConfirmed: this.confirmed,
+        ...(parcel.handoverToken ? { token: parcel.handoverToken, reconciliation: this.reason.trim() } : {}),
       } });
     }
   }
@@ -190,16 +208,23 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     this.busy.set(true);
     this.error.set('');
     this.message.set('');
+    const current = this.plan();
+    if (current?.fenced && command.command.expectedOrderRevision == null) {
+      command.command.expectedOrderRevision = current.orderRevision;
+    }
     this.request = this.service.changeShipment(this.orderId, command).subscribe({
       next: result => {
         this.busy.set(false);
-        this.load('Parcel' + result.action);
+        // Always reload the fence. A replayed begin receipt may refer to a now closed handover.
+        this.load(command.kind === 'begin-handover' ? 'CustodyReload' :
+          'action' in result ? 'Parcel' + result.action : 'CustodyAborted');
       },
       error: error => {
         this.busy.set(false);
         if (error.status === 422) {
           this.retry.set(null);
-          const invalid = { manual: 'ParcelInvalid', remaining: 'ParcelInvalid', pack: 'PackingInvalid',
+          const invalid = { 'begin-handover': 'CustodyInvalid', 'abort-handover': 'CustodyInvalid',
+            'unpack-void': 'CustodyInvalid', manual: 'ParcelInvalid', remaining: 'ParcelInvalid', pack: 'PackingInvalid',
             dispatch: 'DispatchInvalid', 'dispatch-issue': 'IssueInvalid' };
           this.error.set(invalid[command.kind]);
         } else if (error.status === 409 || error.status === 404) {

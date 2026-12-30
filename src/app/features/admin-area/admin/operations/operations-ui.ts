@@ -84,7 +84,7 @@ export class OperationsIdComponent { @Input() value: string|number|null|undefine
 
 export class OperationsNavComponent {
 
-  tabs = [{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
+  tabs = [{key:'CaseQueue',path:'/admin/operations/cases'},{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
 
 }
 
@@ -95,4 +95,3 @@ export class OperationsNavComponent {
   <tbody>@for(line of lines;track line.orderItemId){<tr><td><a [routerLink]="['/admin/products/edit',line.productId]">{{ line.name }}</a><small>{{ 'Line' | opsText }} {{ line.orderItemId }} · {{ line.sku ?? ('Unavailable' | opsText) }}</small><small>{{ 'Variant' | opsText }} {{ line.productVariantId ?? ('Unavailable' | opsText) }}</small></td><td>{{ line.quantity }}</td><td><bdi>{{ money(line.unitPrice,currency) }}</bdi></td><td><app-ops-badge [value]="line.evidenceState==='Conflict' ? 'Conflict' : line.completed ? 'Done' : 'Remaining'" /></td><td>{{ line.reservationId ?? ('NotRecorded' | opsText) }}</td><td>{{ line.deductionId ?? ('NotRecorded' | opsText) }}</td><td>{{ time(line.completedAt) }}</td></tr>}</tbody></table></div><p class="muted">{{ 'StockHelp' | opsText }}</p>`,styleUrls:['./operations.scss']})
 
 export class OperationsLinesComponent extends OperationsDisplay { @Input() lines: SavedLine[] = []; @Input() currency: string|null = null; }
-

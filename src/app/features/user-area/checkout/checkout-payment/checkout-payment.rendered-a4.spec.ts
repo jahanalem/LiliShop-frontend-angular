@@ -308,7 +308,26 @@ describe('rendered A4 payment states',()=>{
     } finally { fixture.destroy(); }
   });
 
-  it.each(['ReviewRequired', 'Verifying', 'PaymentVerified', 'Expired', 'Cancelled'])(
+  it('keeps pending cancellation visible and blocks stale payment actions', async () => {
+    const status = new Subject<any>();
+    const {fixture, component, service} = render({
+      retainedStatus: vi.fn().mockReturnValue(of({...ready, state:'CancelPending'})),
+      status: vi.fn().mockReturnValue(status),
+      cancelSavedCheckout: vi.fn()
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      status.next(ready);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Cancellation pending');
+      expect(component.canCancel()).toBe(false);
+      expect(component.isActivatedSubmitButton()).toBe(true);
+      await component.cancelSavedCheckout();
+      expect(service.cancelSavedCheckout).not.toHaveBeenCalled();
+    } finally { fixture.destroy(); }
+  });
+
+  it.each(['ReviewRequired', 'Verifying', 'PaymentVerified', 'Expired', 'Cancelled', 'CancelPending'])(
     'does not use a delayed confirmation secret after a poll reports %s', async state => {
       const retained = new Subject<any>();
       const poll = new Subject<any>();

@@ -6,7 +6,10 @@
       }
       <bdi>{{ saved.view.total | money:saved.view.currency }}</bdi>
     </h4>
-    @if (saved.view.state === 'ReviewRequired') {
+    @if (saved.view.state === 'CancelPending') {
+      <p role="status">{{ pendingText() }}</p>
+      <button mat-stroked-button type="button" (click)="shipping.reloadPlan()">{{ text.Refresh | translate }}</button>
+    } @else if (saved.view.state === 'ReviewRequired') {
       <p role="status">{{ text.ReviewPayment | translate }}</p>
       @if (shipping.startsPaused()) { <p>{{ text.StartsPaused | translate }}</p> }
       @if (!shipping.differentItems()) {

@@ -6,6 +6,7 @@ export interface ShipmentQuantity {
 interface ParcelIdentity {
   commandId: string;
   expectedRevision: number;
+  expectedOrderRevision?: number;
 }
 
 export interface ShippingProgress {
@@ -17,8 +18,11 @@ export interface ShippingProgress {
 }
 
 export type ParcelRequest =
+  | { kind: 'begin-handover' | 'abort-handover' | 'unpack-void'; parcel: string; command: ParcelIdentity & {
+      reason: string; token?: string; custodyVerified: boolean;
+    } }
   | { kind: 'dispatch'; parcel: string; command: ParcelIdentity & {
-      carrier: string; trackingNumber: string | null; handoverConfirmed: boolean;
+      carrier: string; trackingNumber: string | null; handoverConfirmed: boolean; token?: string; reconciliation?: string;
     } }
   | { kind: 'dispatch-issue'; parcel: string; command: ParcelIdentity & { reason: string } }
   | { kind: 'remaining'; command: ParcelIdentity }
@@ -30,11 +34,17 @@ export interface ShipmentCommand extends ParcelIdentity {
   items: ShipmentQuantity[];
 }
 
+export interface CustodyReceipt {
+  shipmentId: string;
+  token: string | null;
+  orderRevision: number;
+}
+
 export interface ShipmentAction {
   commandId: string;
   actorId: number;
   shipmentId: string;
-  action: 'Created' | 'Voided' | 'Packed' | 'Dispatched' | 'DispatchIssue';
+  action: 'Created' | 'Voided' | 'Packed' | 'Dispatched' | 'DispatchIssue' | 'UnpackedAndVoided';
   carrier: string | null;
   trackingNumber: string | null;
   packedWeightGrams: number | null;
@@ -53,9 +63,14 @@ export interface ShipmentLine {
   fulfilled: number;
   allocated: number;
   available: number;
+  pending?: number;
+  cancelled?: number;
 }
 
 export interface ShipmentDetail {
+  handoverToken?: string | null;
+  handoverStartedAt?: string | null;
+  reconciliationRequired?: boolean;
   id: string;
   state: 'Draft' | 'Voided' | 'Packed' | 'Dispatched';
   revision: number;
@@ -66,6 +81,9 @@ export interface ShipmentDetail {
 }
 
 export interface ShipmentPlan {
+  custodyHistory?: {id:number; shipmentId:string; actorId:number; action:string; recordedAt:string; reason:string}[];
+  orderRevision?: number;
+  fenced?: boolean;
   orderId: number;
   revision: number;
   blockReason: string | null;

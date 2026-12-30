@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, Input, OnInit, signal, computed, afterNextRender } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { AfterSaleOrderComponent } from 'src/app/shared/components/after-sale-order/after-sale-order.component';
 import { OrderParcelsComponent } from './order-parcels.component';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -15,8 +16,9 @@ import { CheckoutDetail, InboxDetail, MailRow, OrderDetail, WorkDetail } from 's
 import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsLinesComponent, OperationsNavComponent, OperationsTextPipe } from './operations-ui';
 
 type Payload = CheckoutDetail|InboxDetail|WorkDetail|OrderDetail|MailRow;
-@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OrderParcelsComponent,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
+@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[AfterSaleOrderComponent,FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OrderParcelsComponent,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
 export class OperationsDetailComponent extends OperationsDisplay implements OnInit {
+  readonly caseOrder = signal<number | null>(null);
   @Input() kind = 'checkouts';
   private service=inject(OperationsService);private actions=inject(FulfillmentService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);
   private injector = inject(Injector);

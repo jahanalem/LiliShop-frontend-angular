@@ -1,3 +1,5 @@
+import { TranslationService } from 'src/app/core/i18n/translation.service';
+import { operationsText } from 'src/app/core/i18n/operations-text';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { RouterLink } from '@angular/router';
@@ -17,6 +19,8 @@ import { CheckoutShipping } from '../checkout-shipping';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CheckoutShippingQuoteComponent {
+  private readonly i18n = inject(TranslationService);
+  protected pendingText() { return operationsText(this.i18n, 'CasePending'); }
   protected readonly text = TranslationKeys.Checkout.ShippingQuote;
   protected readonly order = TranslationKeys.Orders.Order;
   protected readonly shipping = inject(CheckoutShipping);
@@ -42,7 +46,7 @@ export class CheckoutShippingQuoteComponent {
     this.busy.set(true);
     try {
       const result = await firstValueFrom(this.checkout.cancelSavedCheckout(id));
-      this.failed.set(result?.state !== 'Cancelled');
+      this.failed.set(!result || !['Cancelled', 'CancelPending', 'PaymentVerified', 'Verifying', 'ReviewRequired'].includes(result.state));
       this.shipping.checkAgain();
     } catch {
       this.failed.set(true);

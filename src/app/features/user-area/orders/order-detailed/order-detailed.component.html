@@ -9,6 +9,10 @@
     [total]="orderDetails.total">
   </app-order-totals>
 
+  @if (orderDetails.hasAfterSaleAccount) {
+    <app-after-sale-order [orderId]="orderDetails.id" />
+  }
+
   @if (orderDetails.paymentStatusCheckoutId; as checkoutId) {
     <a mat-stroked-button routerLink="/checkout/success" [queryParams]="{ checkout: checkoutId }">
       {{ TranslationKeys.Checkout.ShippingQuote.CheckPayment | translate }}

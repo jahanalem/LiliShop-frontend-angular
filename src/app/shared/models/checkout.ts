@@ -42,7 +42,7 @@ export type DeliveryPlan =
 export interface CheckoutView {
   financial?: FinancialSummary | null;
   shippingQuoteId?: string;
-  id: string; attemptId: string; state: 'Preparing'|'Ready'|'Verifying'|'PaymentVerified'|'ReviewRequired'|'Expired'|'Cancelled';
+  id: string; attemptId: string; state: 'Preparing'|'Ready'|'Verifying'|'PaymentVerified'|'ReviewRequired'|'Expired'|'Cancelled'|'CancelPending';
   orderId: number|null; expiresAt: string; subtotal: number; shipping: number; total: number; currency: string;
   reviewReason: string|null;
 }

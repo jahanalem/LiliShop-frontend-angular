@@ -1,3 +1,5 @@
+import { TranslationService } from 'src/app/core/i18n/translation.service';
+import { operationsText } from 'src/app/core/i18n/operations-text';
 import { TextInputComponent } from 'src/app/shared/components/text-input/text-input.component';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -27,6 +29,8 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 })
 export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnInit {
   protected readonly TranslationKeys = TranslationKeys;
+  private readonly i18n = inject(TranslationService);
+  protected cancellationText(key: string) { return operationsText(this.i18n, key); }
 
   checkoutForm = input.required<CheckoutForm>();
 
@@ -74,7 +78,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       next: view => {
         if (view) {
           this.acceptStatus(view);
-          if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id);
+          if (['Preparing', 'Ready', 'Verifying', 'CancelPending'].includes(view.state)) this.pollStatus(view.id);
         } else if (this.checkout()?.state === 'ReviewRequired' && shipping.separateFrom()?.id === this.checkout()?.id) {
           this.polling?.unsubscribe();
           this.checkout.set(null);
@@ -325,7 +329,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       if (code === 'checkout_input_changed') {
         this.shipping.reloadPlan();
         const saved: CheckoutView | undefined = error.savedCheckout;
-        if (saved && this.acceptStatus(saved) && ['Preparing', 'Ready', 'Verifying'].includes(saved.state)) {
+        if (saved && this.acceptStatus(saved) && ['Preparing', 'Ready', 'Verifying', 'CancelPending'].includes(saved.state)) {
           this.pollStatus(saved.id);
         }
         if (this.submissionBlocked()) return;
@@ -360,7 +364,10 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     const previous = this.checkout();
     if (previous?.id === view.id && (previous.state === 'PaymentVerified' ||
         (previous.state === 'ReviewRequired' && view.state !== 'PaymentVerified'))) return false;
+    if (previous?.id === view.id && (previous.state === 'Cancelled' ||
+        previous.state === 'CancelPending' && ['Preparing', 'Ready'].includes(view.state))) return false;
     this.checkout.set(view);
+    if (view.state === 'Cancelled' && previous?.state === 'CancelPending') this.shipping.reloadPlan();
     // A delayed webhook can leave the saved checkout Ready while the provider is already processing.
     if (view.state === 'Verifying') this.confirmationPending.set(true);
     this.shipping.updateStatus(this.confirmationPending() && view.state === 'Ready'
@@ -371,7 +378,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         : 'Your checkout details are saved.',
       Verifying: 'Checking payment status. Please wait before trying again.', PaymentVerified: 'Payment received. Your order is awaiting processing.',
       ReviewRequired: 'Your payment needs review. Please contact support before paying again.',
-      Expired: 'This checkout has expired. Check its payment status before starting another.', Cancelled: 'This checkout was cancelled.'
+      CancelPending: this.cancellationText('CasePending'),
+      Expired: 'This checkout has expired. Check its payment status before starting another.', Cancelled: this.cancellationText('CaseRetired')
     };
     const different = view.id === this.differentCheckoutId && !this.confirmationPending()
       && (view.state === 'Ready' || view.state === 'Preparing');
@@ -398,7 +406,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         ? this.checkoutService.status(current.id)
         : this.checkoutService.resumeSavedCheckout(current.id));
       if (view && !this.destroyed && this.acceptStatus(view)) {
-        if (['Preparing', 'Ready', 'Verifying'].includes(view.state)) this.pollStatus(view.id);
+        if (['Preparing', 'Ready', 'Verifying', 'CancelPending'].includes(view.state)) this.pollStatus(view.id);
       }
     }
     catch (error: any) {
@@ -409,7 +417,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     finally { this.loading.set(false); }
   }
   private paymentBlocked(): boolean {
-    return this.termsMismatch() || this.confirmationPending() || ['Verifying', 'ReviewRequired', 'PaymentVerified'].includes(this.checkout()?.state ?? '');
+    return this.termsMismatch() || this.confirmationPending() || ['Verifying', 'CancelPending', 'ReviewRequired', 'PaymentVerified'].includes(this.checkout()?.state ?? '');
   }
 
   private submissionBlocked(): boolean {
@@ -430,9 +438,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
           this.checkout.set(null);
           this.shipping.reloadPlan();
         }
-        if (view.state === 'Verifying') this.pollStatus(view.id);
+        if (view.state === 'Verifying' || view.state === 'CancelPending') this.pollStatus(view.id);
       }
-    } catch { this.statusMessage.set('The saved checkout could not be cancelled. Resume it to establish its status first.'); }
+    } catch { this.statusMessage.set(this.cancellationText('CaseCheck')); }
     finally { this.loading.set(false); }
   }
 

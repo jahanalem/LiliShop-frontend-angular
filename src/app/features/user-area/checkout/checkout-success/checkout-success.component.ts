@@ -1,5 +1,6 @@
 import { FulfillmentService } from 'src/app/core/services/fulfillment.service';
 import { CustomerProcessing } from 'src/app/shared/models/fulfillment';
+import { operationsText } from 'src/app/core/i18n/operations-text';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { fulfillmentText } from 'src/app/core/i18n/fulfillment-text';
 import { MatButtonModule } from '@angular/material/button';
@@ -33,7 +34,8 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
     this.subscription?.unsubscribe();
     this.subscription=this.service.status(id).subscribe({next:view=>{
       this.checkout.set(view);
-      this.message.set(this.t(view.state==='PaymentVerified' ? 'PaymentReceived' : view.state==='ReviewRequired' ? 'PaymentReview' : 'Unverified'));
+      this.message.set(view.state === 'CancelPending' ? operationsText(this.translation, 'CasePending') :
+        view.state === 'Cancelled' ? operationsText(this.translation, 'CaseRetired') : this.t(view.state==='PaymentVerified' ? 'PaymentReceived' : view.state==='ReviewRequired' ? 'PaymentReview' : 'Unverified'));
       if (view.state === 'PaymentVerified' && view.orderId) {
         // Refresh server-owned progress automatically; stop on completion/review or after two minutes.
         this.processingSubscription = concat(of(0), timer(1000, 1000)).pipe(

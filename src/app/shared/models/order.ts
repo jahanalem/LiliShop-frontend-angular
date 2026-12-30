@@ -15,6 +15,7 @@ export interface DispatchedParcel {
 }
 
 export interface IOrder {
+  hasAfterSaleAccount?: boolean;
   financial?: FinancialSummary | null;
   paymentStatusCheckoutId?: string | null;
   shippingStatus?: 'NotDispatched' | 'PartiallyDispatched' | 'FullyDispatched' | null;

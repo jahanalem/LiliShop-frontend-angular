@@ -125,12 +125,49 @@
             }
           }
           @let reporting = parcel.state === 'Dispatched';
+          @if (current.fenced && parcel.state === 'Packed') {
+            @if (parcel.handoverToken) {
+              <p class="notice" role="status">{{ (parcel.reconciliationRequired ? 'CustodyExpired' : 'CustodyActive') | opsText }}
+                · {{ time(parcel.handoverStartedAt) }} UTC</p>
+              @if (idle) {
+                <button mat-stroked-button type="button" [disabled]="locked" (click)="startCustody(parcel.id, 'abort-handover')">
+                  {{ 'CustodyAbort' | opsText }}
+                </button>
+              }
+            } @else if (idle) {
+              @if (!current.blockReason) {
+                <button mat-flat-button type="button" [disabled]="locked" (click)="startCustody(parcel.id, 'begin-handover')">
+                  {{ 'CustodyBegin' | opsText }}
+                </button>
+              }
+              @if (!current.blockReason || current.blockReason === 'CancellationPending') {
+                <button mat-stroked-button type="button" [disabled]="locked" (click)="startCustody(parcel.id, 'unpack-void')">
+                  {{ 'CustodyUnpack' | opsText }}
+                </button>
+              }
+            }
+          }
           @if (idle && canRecord(current, parcel)) {
             <button mat-stroked-button type="button" [disabled]="locked" (click)="startHandover(parcel.id)">
               {{ (reporting ? 'ReportDispatchIssue' : 'DispatchParcel') | opsText }}
             </button>
           }
-          @if (handover() === parcel.id) {
+          @if (handover() === parcel.id && custody) {
+            <div class="packing">
+              <mat-form-field appearance="outline">
+                <mat-label>{{ 'ParcelReason' | opsText }}</mat-label>
+                <input matInput required maxlength="300" [(ngModel)]="reason" [disabled]="locked">
+              </mat-form-field>
+              <label>
+                <input type="checkbox" [(ngModel)]="confirmed" [disabled]="locked">
+                {{ (custody === 'begin-handover' ? 'CustodyReady' : custody === 'abort-handover' ? 'CustodyPresent' : 'CustodyOpened') | opsText }}
+              </label>
+              <button mat-flat-button type="button" [disabled]="locked || !confirmed || !reason.trim()" (click)="saveCustody()">
+                {{ (custody === 'begin-handover' ? 'CustodyBegin' : custody === 'abort-handover' ? 'CustodyAbort' : 'CustodyUnpack') | opsText }}
+              </button>
+              <button mat-button type="button" [disabled]="locked" (click)="resetForm()">{{ 'CancelDispatch' | opsText }}</button>
+            </div>
+          } @else if (handover() === parcel.id) {
             <div class="packing">
               @if (reporting) { <p>{{ 'IssueHelp' | opsText }}</p> }
               <div class="parcel-form">
@@ -148,6 +185,12 @@
                     <mat-label>{{ 'OptionalTracking' | opsText }}</mat-label>
                     <input matInput name="trackingNumber" maxlength="120" [(ngModel)]="trackingNumber" [disabled]="locked" />
                   </mat-form-field>
+                  @if (parcel.handoverToken) {
+                    <mat-form-field appearance="outline">
+                      <mat-label>{{ 'CustodyEvidence' | opsText }}</mat-label>
+                      <input matInput maxlength="300" required [(ngModel)]="reason" [disabled]="locked">
+                    </mat-form-field>
+                  }
                   <label><input type="checkbox" [(ngModel)]="confirmed" [disabled]="locked" /> {{ 'HandoverConfirmed' | opsText }}</label>
                 }
                 <button mat-flat-button type="button" [disabled]="locked || !validHandover(parcel)" (click)="saveHandover()">
@@ -200,6 +243,18 @@
           </div>
         }
       </article>
+    }
+    @if (current.custodyHistory?.length) {
+      <details>
+        <summary>{{ 'CustodyHistory' | opsText }}</summary>
+        @for (event of current.custodyHistory; track event.id) {
+          <p>
+            <strong>{{ (event.action === 'HandoverConfirmed' ? 'CustodyConfirmed' : event.action) | opsText }}</strong> · <bdi>{{ event.shipmentId }}</bdi>
+            <br />{{ 'Actor' | opsText }} #{{ event.actorId }} · {{ time(event.recordedAt) }} UTC
+            <br /><bdi>{{ event.reason }}</bdi>
+          </p>
+        }
+      </details>
     }
     @if (current.history.length) {
       <details>

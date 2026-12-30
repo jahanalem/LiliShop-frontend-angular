@@ -63,14 +63,14 @@
 <p role="status" aria-live="polite">{{ statusMessage() }}</p>
 @if (statusMessage() && !lookupFailed() && checkout()?.state !== 'PaymentVerified') {
   <button mat-stroked-button type="button" [disabled]="loading()" (click)="resumeSavedCheckout()">
-    {{ paymentFieldsDisabled() || checkout()?.state === 'ReviewRequired' || checkout()?.state === 'Verifying'
+    {{ paymentFieldsDisabled() || checkout()?.state === 'ReviewRequired' || checkout()?.state === 'Verifying' || checkout()?.state === 'CancelPending'
         ? 'Check saved status' : 'Resume saved checkout' }}
   </button>
 }
 @if (checkout(); as saved) {
   <p>Saved total: {{ saved.total }} {{ saved.currency }}</p>
   @if (canCancel()) {
-    <button mat-stroked-button [disabled]="loading()" (click)="cancelSavedCheckout()">Cancel saved checkout</button>
-    <p>Cancelling closes this checkout locally. If you already submitted payment, check its status or contact support before paying again.</p>
+    <button mat-stroked-button [disabled]="loading()" (click)="cancelSavedCheckout()">{{ cancellationText('CaseClose') }}</button>
+    <p>{{ cancellationText('CaseWait') }}</p>
   }
 }
