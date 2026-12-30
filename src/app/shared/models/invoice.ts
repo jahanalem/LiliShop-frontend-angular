@@ -1,4 +1,9 @@
+import { FinancialSummary } from './financial-summary';
+
 export interface IInvoiceLine {
+  orderDiscountGross?: number | null;
+  listUnitGross?: number | null;
+  taxCategory?: string | null;
   position          : number;
   productName       : string;
   sku?              : string;
@@ -12,6 +17,7 @@ export interface IInvoiceLine {
 }
 
 export interface IInvoice {
+  financial?: FinancialSummary | null;
   id               : number;
   orderId          : number;
   invoiceNumber    : string;
@@ -37,7 +43,8 @@ export interface IInvoice {
   shippingGross    : number;
   shippingNet      : number;
   shippingTax      : number;
-  shippingTaxRate  : number;
+  shippingTaxRate  : number | null;
+  shippingRates?   : FinancialSummary['rates'] | null;
   totalNet         : number;
   totalTax         : number;
   totalGross       : number;

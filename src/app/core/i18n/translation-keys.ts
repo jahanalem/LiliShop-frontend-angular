@@ -558,6 +558,15 @@ export const TranslationKeys = {
     NotFoundHeading: 'Errors.NotFoundHeading',
     ServerErrorHeading: 'Errors.ServerErrorHeading',
   },
+  Finance: {
+    AfterDiscounts: 'Finance.AfterDiscounts',
+    Exempt: 'Finance.Exempt',
+    Included: 'Finance.Included',
+    Net: 'Finance.Net',
+    OrderDiscount: 'Finance.OrderDiscount',
+    ProductDiscount: 'Finance.ProductDiscount',
+    Vat: 'Finance.Vat',
+  },
   Footer: {
     AboutText: 'Footer.AboutText',
     AboutTitle: 'Footer.AboutTitle',

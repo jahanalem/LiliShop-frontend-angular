@@ -275,9 +275,9 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(status()).toContain('€4.50');
   });
 
-  function acceptAndReview(): CheckoutPaymentComponent {
+  function acceptAndReview(offer = ready): CheckoutPaymentComponent {
     openDelivery();
-    request().flush(ready);
+    request().flush(offer);
     synchronize();
     checkAgain().click();
     synchronize();
@@ -298,6 +298,67 @@ describe('Shipping quote on the checkout Delivery step', () => {
     synchronize();
     return payment;
   }
+
+  const fiscalOffer = {
+    ...ready, subtotal: 83, total: 89.25, financialHash: 'A'.repeat(64),
+    financial: {
+      treatment: 'Taxable' as const, productDiscountMinor: 250, orderDiscountMinor: 100,
+      grossMinor: 8925, netMinor: 7830, taxMinor: 1095,
+      rates: [
+        { rateBps: 700, grossMinor: 3500, netMinor: 3271, taxMinor: 229 },
+        { rateBps: 1900, grossMinor: 5425, netMinor: 4559, taxMinor: 866 },
+      ],
+    },
+  };
+
+  it.each(['missing', 'digest', 'discount', 'tax', 'rates'])('rejects inconsistent fiscal evidence (%s)', issue => {
+    openDelivery();
+    const offer = structuredClone(fiscalOffer);
+    if (issue === 'missing') offer.financialHash = '';
+    if (issue === 'digest') offer.financialHash = 'xxx';
+    if (issue === 'discount') offer.financial.orderDiscountMinor++;
+    if (issue === 'tax') offer.financial.taxMinor--;
+    if (issue === 'rates') offer.financial.rates[0].rateBps = 1900;
+    request().flush(offer);
+    synchronize();
+    expect(status()).toBe(text.DeliveryUnavailable);
+    expect(review().disabled).toBe(true);
+  });
+
+  it('distinguishes explicit exemption from a missing VAT breakdown', () => {
+    openDelivery();
+    request().flush({ ...fiscalOffer, financial: {
+      ...fiscalOffer.financial, treatment: 'SmallBusinessExempt', netMinor: 8925, taxMinor: 0,
+      rates: [{ rateBps: 0, grossMinor: 8925, netMinor: 8925, taxMinor: 0 }],
+    } });
+    synchronize();
+    const detail = host.querySelector('app-financial-summary')?.textContent;
+    expect(detail).toContain(TranslationKeys.Finance.Exempt);
+    expect(detail).not.toContain('0%');
+  });
+
+  it('sends only the fiscal digest and stops when confirmation changes tax at the same gross', async () => {
+    const payment = acceptAndReview(fiscalOffer);
+    const detail = host.querySelector('app-financial-summary')?.textContent;
+    expect(detail).toContain('7%');
+    expect(detail).toContain('19%');
+    expect(detail).toContain('€78.30');
+    expect(detail).toContain('€1.00');
+    expect(host.querySelector('.order-total')?.textContent).toContain('€89.25');
+    const submitted = payment.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
+    expect(start.request.body.quote.financialHash).toBe(fiscalOffer.financialHash);
+    expect(start.request.body.quote.financial).toBeUndefined();
+    const saved = { ...checkout, subtotal: 83, total: 89.25, financial: fiscalOffer.financial };
+    start.flush(saved);
+    await vi.advanceTimersByTimeAsync(0);
+    const changed = structuredClone(saved);
+    changed.financial.rates[1].rateBps = 1800;
+    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout: changed, clientSecret: 'synthetic-only' });
+    await submitted;
+    expect(confirmCardPayment).not.toHaveBeenCalled();
+  });
 
   it.each(['start', 'confirmation', 'address', 'match'])('checks the accepted terms before card confirmation (%s)', async caseName => {
     const payment = acceptAndReview();

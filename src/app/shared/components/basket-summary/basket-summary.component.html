@@ -30,7 +30,7 @@
         }
       </div>
       <div class="total-price">
-        <bdi>{{item.price * item.quantity | money:currency()}}</bdi>
+        <bdi>{{(isOrder() && item.lineGross != null ? item.lineGross : item.price * item.quantity) | money:currency()}}</bdi>
       </div>
       @if (isBasket()) {
         <button  mat-icon-button color="warn" (click)="removeBasketItem(item)">

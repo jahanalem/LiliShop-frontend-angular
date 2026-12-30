@@ -38,7 +38,7 @@
         <mat-card>
           @if (shipping.amounts(); as amounts) {
             <app-order-totals [currency]="amounts.currency" [shippingPrice]="amounts.shipping"
-              [subtotal]="amounts.subtotal" [total]="amounts.total" />
+              [financial]="amounts.financial" [subtotal]="amounts.subtotal" [total]="amounts.total" />
           } @else if (basketTotals(); as totals) {
             <app-order-totals [currency]="shopCurrency.currency()" [subtotal]="totals.subtotal"
               [shippingPrice]="null" [total]="null" />

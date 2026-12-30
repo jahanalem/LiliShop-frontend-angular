@@ -1,3 +1,5 @@
+import { FinancialSummaryComponent } from './financial-summary.component';
+import { FinancialSummary } from '../../models/financial-summary';
 import { MoneyPipe } from 'src/app/shared/pipes/money.pipe';
 
 import { MatDialogModule } from '@angular/material/dialog';
@@ -28,7 +30,7 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
     styleUrls: ['./order-totals.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: true,
-  imports: [MoneyPipe, TranslatePipe,
+  imports: [FinancialSummaryComponent, MoneyPipe, TranslatePipe,
     CommonModule, RouterModule,
     MatDialogModule,
     MatIconModule,
@@ -53,6 +55,7 @@ export class OrderTotalsComponent implements OnInit {
   currency = input<string | null | undefined>(null);
   protected readonly TranslationKeys = TranslationKeys;
 
+  financial = input<FinancialSummary | null | undefined>();
   pendingQuote = input(false);
   shippingPrice = input<number | null | undefined>(0);
   subtotal      = input<number>(0);

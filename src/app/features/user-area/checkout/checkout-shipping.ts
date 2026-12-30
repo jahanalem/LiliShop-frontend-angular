@@ -3,6 +3,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { BehaviorSubject, catchError, combineLatest, concat, map, Observable, of, ReplaySubject, startWith, switchMap, timer } from 'rxjs';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
+import { validSummary } from 'src/app/shared/models/financial-summary';
 import { IAddress } from 'src/app/shared/models/address';
 import { IBasket } from 'src/app/shared/models/basket';
 import { CheckoutInput, CheckoutView, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView } from 'src/app/shared/models/checkout';
@@ -30,9 +31,21 @@ function cartLines(basket: IBasket) {
   })).sort((a, b) => a.productId - b.productId || (a.productVariantId ?? 0) - (b.productVariantId ?? 0));
 }
 
+// Read the legacy decimal JSON boundary as cents without floating point multiplication or rounding.
+function cents(value: number): number {
+  const match = typeof value === 'number' && /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!match) return NaN;
+  const amount = Number(match[1] + (match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(amount) ? amount : NaN;
+}
+
 // Implicit and explicit selections can resolve to one variant. Match every unit once.
 function matchesLines(quote: ShippingQuoteView, input: CheckoutInput['lines']): boolean {
   if (!Array.isArray(quote.lines) || !quote.lines.length) return false;
+  if (quote.financial != null || quote.financialHash != null) {
+    if (!quote.financial || !quote.financialHash || !/^[A-F0-9]{64}$/.test(quote.financialHash)
+      || !validSummary(quote.financial, cents(quote.total))) return false;
+  }
   const quantities = new Map<number, number>();
   for (const line of input) {
     const matches = quote.lines.filter(l => l.productId === line.productId &&
@@ -44,7 +57,8 @@ function matchesLines(quote: ShippingQuoteView, input: CheckoutInput['lines']): 
   return quantities.size === quote.lines.length && quote.lines.every(l =>
     Number.isSafeInteger(l.variantId) && l.variantId > 0 && Number.isSafeInteger(l.quantity) && l.quantity > 0 &&
     quantities.get(l.variantId) === l.quantity && Number.isSafeInteger(l.unitPriceMinor) && l.unitPriceMinor >= 0)
-    && quote.lines.reduce((sum, l) => sum + l.quantity * l.unitPriceMinor, 0) === Math.round(quote.subtotal * 100);
+    && quote.lines.reduce((sum, l) => sum + l.quantity * l.unitPriceMinor, 0)
+      === cents(quote.subtotal) + (quote.financial?.orderDiscountMinor ?? 0);
 }
 
 // One instance per checkout page. The basket's persisted legacy tariff is never a quoted price.
@@ -228,8 +242,8 @@ export class CheckoutShipping {
     const money = [quote.shipping, quote.subtotal, quote.total];
     if (!quote.id || !quote.requestKey || !quote.ruleVersion || !(quote.deliveryMethodId > 0) ||
         quote.currency !== 'eur' || quote.service !== input.service || !Number.isFinite(remaining) ||
-        !money.every(value => value >= 0 && Number.isSafeInteger(Math.round(value * 100)) && Math.round(value * 100) / 100 === value) ||
-        Math.round(quote.subtotal * 100) + Math.round(quote.shipping * 100) !== Math.round(quote.total * 100) ||
+        !money.every(value => Number.isSafeInteger(cents(value))) ||
+        cents(quote.subtotal) + cents(quote.shipping) !== cents(quote.total) ||
         !matchesLines(quote, input.lines)) return of(unavailable);
     if (remaining <= 0) return of(expired);
     return concat(of<QuoteState>({ kind: 'ready', quote }), timer(remaining).pipe(map(() => expired)));

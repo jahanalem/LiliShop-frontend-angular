@@ -8,7 +8,7 @@
       <p class="text-muted">{{ TranslationKeys.OrderTotals.Hint | translate }}</p>
       <ul class="order-summary-list">
         <li class="order-summary-item">
-          <span>{{ TranslationKeys.OrderTotals.Subtotal | translate }}</span>
+          <span>{{ (financial()?.orderDiscountMinor ? TranslationKeys.Finance.AfterDiscounts : TranslationKeys.OrderTotals.Subtotal) | translate }}</span>
           <strong><bdi>{{subtotal() | money:currency()}}</bdi></strong>
         </li>
         <li class="order-summary-item">
@@ -26,6 +26,7 @@
           </li>
         }
       </ul>
+      <app-financial-summary [amounts]="financial()" [currency]="currency()" />
     </div>
   </div>
 </section>

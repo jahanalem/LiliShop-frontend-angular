@@ -1,3 +1,4 @@
+import { FinancialSummaryComponent } from 'src/app/shared/components/order-totals/financial-summary.component';
 import { DatePipe, DecimalPipe, UpperCasePipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatTableModule } from '@angular/material/table';
@@ -16,7 +17,7 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
   imports: [
-    TranslatePipe, RouterModule, DatePipe, DecimalPipe, UpperCasePipe,
+    FinancialSummaryComponent, TranslatePipe, RouterModule, DatePipe, DecimalPipe, UpperCasePipe,
     MatCardModule, MatTableModule, MatButtonModule, MatIconModule]
 })
 export class InvoiceDetailComponent implements OnInit {

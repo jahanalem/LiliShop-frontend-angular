@@ -1,3 +1,4 @@
+import { FinancialSummary } from './financial-summary';
 import { IAddress } from './address';
 export interface CheckoutInput {
   shippingQuote?: ShippingQuoteView;
@@ -20,6 +21,8 @@ export interface ShippingQuoteLine {
 }
 
 export interface ShippingQuoteView {
+  financialHash?: string | null;
+  financial?: FinancialSummary | null;
   requestKey: string;
   deliveryMethodId: number;
   lines: ShippingQuoteLine[];
@@ -37,6 +40,7 @@ export type DeliveryPlan =
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
 export interface CheckoutView {
+  financial?: FinancialSummary | null;
   shippingQuoteId?: string;
   id: string; attemptId: string; state: 'Preparing'|'Ready'|'Verifying'|'PaymentVerified'|'ReviewRequired'|'Expired'|'Cancelled';
   orderId: number|null; expiresAt: string; subtotal: number; shipping: number; total: number; currency: string;

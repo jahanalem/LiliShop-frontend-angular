@@ -1,3 +1,4 @@
+import { sameFinancials } from 'src/app/shared/models/financial-summary';
 import { BasketService } from './basket.service';
 import { AccountService } from './account.service';
 import {
@@ -193,7 +194,8 @@ export class CheckoutService {
     const { id, service, ruleVersion, currency, subtotal, shipping, total } = shippingQuote;
     return {
       url: `${this.baseUrl}checkout/quoted`,
-      body: { purchase: { ...purchase, requestKey }, quote: { id, service, ruleVersion, currency, subtotal, shipping, total } },
+      body: { purchase: { ...purchase, requestKey }, quote: { id, service, ruleVersion, currency, subtotal, shipping, total,
+        ...(shippingQuote.financialHash ? { financialHash: shippingQuote.financialHash } : {}) } },
     };
   }
 
@@ -238,7 +240,8 @@ export class CheckoutService {
     const quote = input.shippingQuote;
     if (quote?.id !== (view.shippingQuoteId ?? undefined) || (quote &&
         (quote.subtotal !== view.subtotal || quote.shipping !== view.shipping ||
-         quote.total !== view.total || quote.currency !== view.currency))) {
+         quote.total !== view.total || quote.currency !== view.currency ||
+         !sameFinancials(quote.financial, view.financial)))) {
       throw { error: { code: 'shipping_terms_mismatch' }, savedCheckout: view };
     }
   }

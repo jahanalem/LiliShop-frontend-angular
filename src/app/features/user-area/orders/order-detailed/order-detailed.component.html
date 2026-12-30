@@ -5,7 +5,7 @@
   <app-basket-summary [currency]="orderDetails.currency" [isOrder]="true" [isBasket]="false" [items]="orderDetails.orderItems"></app-basket-summary>
   <app-order-totals [currency]="orderDetails.currency"
     [shippingPrice]="orderDetails.shippingPrice"
-    [subtotal]="orderDetails.subtotal"
+    [financial]="orderDetails.financial ?? invoice()?.financial" [subtotal]="orderDetails.subtotal"
     [total]="orderDetails.total">
   </app-order-totals>
 

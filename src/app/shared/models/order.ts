@@ -1,3 +1,4 @@
+import { FinancialSummary } from './financial-summary';
 import { IAddress } from "./address";
 
 export interface IOrderToCreate {
@@ -14,6 +15,7 @@ export interface DispatchedParcel {
 }
 
 export interface IOrder {
+  financial?: FinancialSummary | null;
   paymentStatusCheckoutId?: string | null;
   shippingStatus?: 'NotDispatched' | 'PartiallyDispatched' | 'FullyDispatched' | null;
   parcels?: DispatchedParcel[] | null;
@@ -32,6 +34,7 @@ export interface IOrder {
 }
 
 export interface IOrderItem {
+  lineGross?: number | null;
   productId         : number;
   productName       : string;
   pictureUrl        : string;
