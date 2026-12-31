@@ -1,0 +1,74 @@
+<p>
+  A damaged item may justify a refund even if it can never go back on sale.
+  A price reduction may need no return at all. LiliShop tracks each decision separately.
+</p>
+<figure class="case-flow">
+  <figcaption>One case, three possible paths</figcaption>
+  <ul>
+    <li>
+      <mat-icon>inventory_2</mat-icon>
+      <strong>Warehouse</strong>
+      Inspect returned goods
+      <span>Restock only sellable units</span>
+    </li>
+    <li>
+      <mat-icon>payments</mat-icon>
+      <strong>Refund</strong>
+      Approve a refund
+      <span>Verify the result with Stripe</span>
+    </li>
+    <li>
+      <mat-icon>description</mat-icon>
+      <strong>Accounting</strong>
+      Review the original invoice
+      <span>Issue a correction if required</span>
+    </li>
+  </ul>
+</figure>
+
+<div class="case-details">
+  <div>
+    <h4>VAT &amp; immutable snapshots</h4>
+    <p>Configurable VAT rules apply at checkout. The server saves discount shares,
+      tax on shipping and rounding differences in an immutable snapshot so later credits can use the original amounts.</p>
+  </div>
+  <div>
+    <h4>Cancellations, returns &amp; withdrawal</h4>
+    <p>Cancellation and dispatch share a lock. If carrier handover is uncertain, staff must check custody.
+      A withdrawal is recorded immediately, even when staff still need to find the order.</p>
+  </div>
+  <div>
+    <h4>Inspection &amp; inventory recovery</h4>
+    <p>A receipt records physical custody. Inspectors can split a batch by condition.
+      Each approved stock credit has a unique ledger entry, so retrying the job cannot add the units twice.</p>
+  </div>
+  <div>
+    <h4>Refund allocation &amp; Stripe checks</h4>
+    <p>Approval reserves the refund amount. LiliShop checks Stripe for external refunds
+      and reconciles uncertain responses before retrying. Conflicting evidence blocks payment.</p>
+  </div>
+  <div>
+    <h4>Corrections, PDFs &amp; email</h4>
+    <p>Accounting approval is separate from settlement. Downloads and email use the same archived PDF.
+      Staff can retry a failed delivery. If the outcome is unclear, they investigate before resending.</p>
+  </div>
+  <div>
+    <h4>Access &amp; safe retries</h4>
+    <p>The API checks ownership for private order records and limits sensitive actions to SuperAdmins.
+      An idempotency key lets the server recognize a repeated command and reject a changed request
+      that reuses the key.</p>
+  </div>
+</div>
+
+<div class="example">
+  <h4>One purchase, three refunds</h4>
+  <p>Three items at €19.99 after discounts plus €6.25 shipping came to <strong>€66.22</strong>.
+    The last refund includes shipping.</p>
+  <ol>
+    <li><span>First item</span> <strong>€19.99</strong> <span>€3.19 VAT</span></li>
+    <li><span>Second item</span> <strong>€19.99</strong> <span>€3.20 VAT</span></li>
+    <li><span>Third item + shipping</span> <strong>€26.24</strong> <span>€4.19 VAT</span></li>
+  </ol>
+  <p>The extra cent of VAT on the second item preserves the original split of
+    <strong>€55.64 net + €10.58 VAT</strong>.</p>
+</div>

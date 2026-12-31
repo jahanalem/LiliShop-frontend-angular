@@ -45,6 +45,7 @@
 
   &__social {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     gap: var(--ls-space-2);
 
@@ -106,8 +107,13 @@
   }
 }
 
-.about-card {
+.about-card,
+.lili-stat,
+.lili-feature {
   @include mx.card;
+}
+
+.about-card {
   padding: var(--ls-space-6);
   margin-bottom: var(--ls-space-5);
 
@@ -118,11 +124,6 @@
   &__title {
     font-size: var(--ls-fs-md);
     margin-bottom: var(--ls-space-4);
-  }
-
-  &__link-row {
-    margin: 0;
-    word-break: break-word;
   }
 
   p:last-child {
@@ -156,6 +157,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ls-space-2);
+  max-width: 100%;
+  cursor: pointer;
+  font-family: inherit;
   padding: var(--ls-space-3) var(--ls-space-5);
   border-radius: var(--ls-radius-pill);
   font-weight: 600;
@@ -168,6 +172,7 @@
     background-color var(--ls-dur-fast) var(--ls-ease);
 
   mat-icon {
+    flex-shrink: 0;
     width: 18px;
     height: 18px;
     font-size: 18px;
@@ -208,12 +213,11 @@
   margin: 0 0 var(--ls-space-5);
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--ls-space-4);
 }
 
 .lili-stat {
-  @include mx.card;
   padding: var(--ls-space-5) var(--ls-space-4);
   text-align: center;
   display: flex;
@@ -275,14 +279,8 @@
   }
 }
 
-.lili-feature {
-  @include mx.card;
-  padding: var(--ls-space-5);
-  min-inline-size: 0;
-  transition:
-    transform var(--ls-dur) var(--ls-ease),
-    box-shadow var(--ls-dur) var(--ls-ease),
-    border-color var(--ls-dur) var(--ls-ease);
+.lili-feature, .stack-card {
+  transition: transform var(--ls-dur) var(--ls-ease), box-shadow var(--ls-dur) var(--ls-ease);
 
   @media (hover: hover) {
     &:hover {
@@ -291,6 +289,11 @@
       border-color: var(--ls-border-strong);
     }
   }
+}
+
+.lili-feature {
+  padding: var(--ls-space-5);
+  min-inline-size: 0;
 
   &__icon {
     display: inline-flex;
@@ -302,12 +305,6 @@
     background: var(--ls-brand-soft);
     color: var(--ls-brand-text);
     margin-bottom: var(--ls-space-3);
-
-    mat-icon {
-      width: 24px;
-      height: 24px;
-      font-size: 24px;
-    }
   }
 
   &__title {
@@ -339,7 +336,6 @@
 }
 
 // ------------------------------------------------------------- new badge ----
-// Marks the latest saved-checkout and order-recovery additions.
 .about-badge {
   display: inline-block;
   margin-inline-start: var(--ls-space-2);
@@ -357,37 +353,85 @@
   translate: 0 -1px;
 }
 
-.lili-feature--new {
-  border-color: var(--ls-border-strong);
+.lili-feature--linked {
   display: flex;
   flex-direction: column;
 
-  .lili-feature__title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: var(--ls-space-2);
-    min-block-size: 2.5em;
+  .lili-feature__text {
+    margin-block-end: var(--ls-space-4);
+  }
+}
 
-    > span:first-child {
-      flex: 1 1 12ch;
-      min-inline-size: 0;
+// ------------------------------------------------------------- Package C ----
+.after-sales {
+  margin-block: var(--ls-space-8);
+
+  &__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--ls-space-3);
+    margin-bottom: var(--ls-space-4);
+
+    strong {
+      color: var(--ls-accent-text);
+      font-size: var(--ls-fs-sm);
+    }
+
+    h3 {
+      font-size: var(--ls-fs-xl);
+      margin: var(--ls-space-1) 0 0;
     }
   }
 
-  .about-badge {
-    flex: 0 0 auto;
-    margin-inline-start: 0;
-    translate: none;
+  .lili-feature:nth-child(3n + 2) .lili-feature__icon {
+    background: var(--ls-accent-soft);
+    color: var(--ls-accent-text);
   }
 
-  .lili-feature__text {
-    margin-block-end: var(--ls-space-5);
+  .lili-feature:nth-child(3n) .lili-feature__icon {
+    background: var(--ls-success-soft);
+    color: var(--ls-success);
+  }
+}
+
+.validation {
+  background: var(--ls-surface-2);
+  border-radius: var(--ls-radius-md);
+  margin: 0 0 var(--ls-space-5);
+  padding: var(--ls-space-4);
+  font-size: var(--ls-fs-sm);
+  color: var(--ls-text-soft);
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--ls-space-2);
   }
 
-  .lili-feature__icon {
-    background: var(--ls-accent-strong);
-    color: var(--ls-on-accent);
+  ul {
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ls-space-2) var(--ls-space-6);
+    font-weight: 600;
+    color: var(--ls-brand-text);
+  }
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  li:first-child mat-icon { color: var(--ls-success); }
+  li:nth-child(2) mat-icon { color: var(--ls-warning); }
+
+  p {
+    margin: var(--ls-space-2) 0 0;
+    line-height: 1.6;
   }
 }
 
@@ -415,16 +459,14 @@
 
   .mat-expansion-panel-header {
     font-weight: 600;
-  }
+    height: auto;
+    min-height: 48px;
+    padding-block: var(--ls-space-3);
 
-  // Panel titles are flex containers, so the badge needs flex alignment
-  // rather than the inline `vertical-align` it uses inside headings.
-  .mat-expansion-panel-header-title {
-    align-items: center;
-
-    .about-badge {
-      flex: 0 0 auto;
-      translate: none;
+    &:focus-visible,
+    &.cdk-program-focused {
+      @include mx.focus-ring;
+      outline-offset: -3px;
     }
   }
 }
@@ -442,6 +484,7 @@
   }
 }
 
+.stack-card ul,
 .feature-category ul,
 .tech-details-list {
   margin: 0;
@@ -484,38 +527,15 @@
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--ls-space-5);
 
-  .stack-card {
-    margin-bottom: 0;
-    transition: transform var(--ls-dur) var(--ls-ease), box-shadow var(--ls-dur) var(--ls-ease);
-
-    @media (hover: hover) {
-      &:hover {
-        transform: translateY(-4px);
-        box-shadow: var(--ls-shadow-md);
-      }
-    }
-
-    ul {
-      margin: 0;
-      padding-inline-start: var(--ls-space-5);
-      color: var(--ls-text-soft);
-
-      li {
-        margin-bottom: var(--ls-space-2);
-        line-height: 1.6;
-
-        &::marker {
-          color: var(--ls-accent);
-        }
-      }
-    }
-  }
+  .stack-card { margin-bottom: 0; }
 }
 
 // ------------------------------------------------------------ responsive ----
 @include mx.down(mx.$bp-md) {
   .about-hero {
     padding: var(--ls-space-10) var(--ls-space-4) var(--ls-space-8);
+
+    &__social { gap: var(--ls-space-1); }
 
     &__photo {
       width: 120px;
@@ -533,6 +553,10 @@
 
   .lili-stats {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .lili-btn {
+    padding-inline: var(--ls-space-3);
   }
 
   .lili-intro__actions .lili-btn {

@@ -1,4 +1,4 @@
-<main class="about-page">
+<main class="about-page" lang="en" dir="ltr">
 
   <!-- ============================================================ hero -->
   <header class="about-hero">
@@ -63,9 +63,11 @@
       <div class="about-card lili-intro">
         <h3 class="about-card__title">Project Overview &amp; Core Technologies</h3>
         <p>
-          LiliShop is a modern, security-hardened e-commerce platform built with <strong>.NET 10</strong> and
-          <strong>Angular 22</strong>. It pairs a database-driven multi-language, mobile-friendly storefront with a
-          powerful admin panel — designed for a seamless shopping experience and robust management capabilities alike.
+          LiliShop is a multilingual e-commerce project built with <strong>.NET 10</strong> and
+          <strong>Angular 22</strong>. Its mobile-friendly storefront and admin workspace follow an order
+          from checkout and shipping through returns, refunds and invoice corrections. Buyers follow progress in
+          <strong>My Orders</strong>. Staff use <strong>Purchase Operations</strong> to review cases and resolve
+          issues such as a disputed delivery or an uncertain refund.
         </p>
         <div class="lili-intro__actions">
           <a class="lili-btn lili-btn--primary"
@@ -103,6 +105,10 @@
             target="_blank" rel="noopener">
             <mat-icon>local_shipping</mat-icon>
             <span>Shipping &amp; Order Management</span>
+          </a>
+          <a class="lili-btn lili-btn--ghost" [href]="packageCGuide" target="_blank" rel="noopener noreferrer">
+            <mat-icon>receipt_long</mat-icon>
+            <span>Returns, Refunds &amp; VAT</span>
           </a>
         </div>
       </div>
@@ -144,19 +150,60 @@
           <span class="lili-stat__value">Photos</span>
           <span class="lili-stat__label">Attribute-tagged<br />filter-aware images</span>
         </li>
+        <li class="lili-stat">
+          <span class="lili-stat__icon" aria-hidden="true">📦</span>
+          <span class="lili-stat__value">Returns</span>
+          <span class="lili-stat__label">Partial receipts<br />inspection history</span>
+        </li>
       </ul>
 
-      <!-- ------------------------------------------ feature card grid -->
+      <section class="after-sales" aria-labelledby="after-sales-title">
+        <div class="after-sales__heading">
+          <div>
+            <strong>Package C</strong><span class="about-badge">New</span>
+            <h3 id="after-sales-title">After-sales workflows</h3>
+          </div>
+          <button type="button" class="lili-btn lili-btn--ghost" aria-controls="after-sales-panel"
+            (click)="technicalPanel.open(); technicalHeader.focus('program')">
+            <mat-icon>account_tree</mat-icon>
+            Explore the workflow
+          </button>
+        </div>
+
+        <div class="lili-features" role="list">
+          @for (feature of afterSales; track feature.section) {
+            <article class="lili-feature lili-feature--linked" role="listitem">
+              <span class="lili-feature__icon" aria-hidden="true"><mat-icon>{{ feature.icon }}</mat-icon></span>
+              <h4 class="lili-feature__title">{{ feature.title }}</h4>
+              <p class="lili-feature__text">{{ feature.description }}</p>
+              <a class="lili-feature__link" [href]="packageCGuide + '#' + feature.section"
+                target="_blank" rel="noopener noreferrer">
+                {{ feature.link }} <span aria-hidden="true">→</span>
+              </a>
+            </article>
+          }
+        </div>
+
+        <aside class="validation" aria-label="Package C validation status">
+          <ul>
+            <li><mat-icon>check_circle</mat-icon>Implementation complete</li>
+            <li><mat-icon>timelapse</mat-icon>Sandbox validation partial</li>
+            <li><mat-icon>lock</mat-icon>Commercial activation pending</li>
+          </ul>
+          <p>Stripe processed refunds in test mode. Some payment authentication scenarios still need testing.
+            Commercial VAT and refunds remain disabled.</p>
+        </aside>
+      </section>
+
+      <h3 class="about-card__title">Checkout, shipping &amp; platform features</h3>
       <p class="lili-features__context">
         Checkout and shipping have been tested successfully in the Azure sandbox with Stripe test payments.
         Live payments remain disabled.
       </p>
       <div class="lili-features" role="list">
-        <article class="lili-feature lili-feature--new" role="listitem">
+        <article class="lili-feature lili-feature--linked" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>calculate</mat-icon></span>
-          <h3 class="lili-feature__title">
-            <span>Smart Shipping Quotes</span><span class="about-badge">New</span>
-          </h3>
+          <h3 class="lili-feature__title">Smart Shipping Quotes</h3>
           <p class="lili-feature__text">
             Before payment, the server checks the destination, item weights, available stock and parcel limits.
             Customers get a time-limited quote. Once they place the order, the shipping cost stays fixed.
@@ -166,11 +213,9 @@
             target="_blank" rel="noopener noreferrer">How shipping quotes work</a>
         </article>
 
-        <article class="lili-feature lili-feature--new" role="listitem">
+        <article class="lili-feature lili-feature--linked" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>local_shipping</mat-icon></span>
-          <h3 class="lili-feature__title">
-            <span>Shipment &amp; Order Management</span><span class="about-badge">New</span>
-          </h3>
+          <h3 class="lili-feature__title">Shipment &amp; Order Management</h3>
           <p class="lili-feature__text">
             SuperAdmins can split an order into parcels, confirm each packed weight and record carrier handover.
             Customers can see which items have shipped and find tracking numbers when available.
@@ -180,11 +225,9 @@
             target="_blank" rel="noopener noreferrer">Explore packing and dispatch</a>
         </article>
 
-        <article class="lili-feature lili-feature--new" role="listitem">
+        <article class="lili-feature lili-feature--linked" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>account_balance_wallet</mat-icon></span>
-          <h3 class="lili-feature__title">
-            <span>Saved Order Totals</span><span class="about-badge">New</span>
-          </h3>
+          <h3 class="lili-feature__title">Saved Order Totals</h3>
           <p class="lili-feature__text">
             Item prices, shipping cost, total and currency are saved with each order. Later catalog or shipping-price
             changes do not rewrite that purchase. Order and invoice views use the saved currency, while missing
@@ -195,11 +238,9 @@
             target="_blank" rel="noopener noreferrer">Read about saved purchases</a>
         </article>
 
-        <article class="lili-feature lili-feature--new" role="listitem">
+        <article class="lili-feature lili-feature--linked" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>verified_user</mat-icon></span>
-          <h3 class="lili-feature__title">
-            <span>Verified, Resumable Checkout</span><span class="about-badge">New</span>
-          </h3>
+          <h3 class="lili-feature__title">Verified, Resumable Checkout</h3>
           <p class="lili-feature__text">
             Stripe payment facts are verified on the server before a purchase is marked paid. Reloads and interrupted
             responses keep the same saved checkout, so customers can resume it and read the payment status from the server.
@@ -209,11 +250,9 @@
             target="_blank" rel="noopener noreferrer">Read about checkout recovery</a>
         </article>
 
-        <article class="lili-feature lili-feature--new" role="listitem">
+        <article class="lili-feature lili-feature--linked" role="listitem">
           <span class="lili-feature__icon" aria-hidden="true"><mat-icon>sync</mat-icon></span>
-          <h3 class="lili-feature__title">
-            <span>Recoverable Order Processing</span><span class="about-badge">New</span>
-          </h3>
+          <h3 class="lili-feature__title">Recoverable Order Processing</h3>
           <p class="lili-feature__text">
             Inventory and invoice work can continue after interruptions by recognizing completed product lines.
             Authorized admins can inspect eligible failures and retry with an audit trail. Customers can refresh
@@ -355,6 +394,15 @@
           </mat-expansion-panel-header>
           <ng-template matExpansionPanelContent>
             <div class="feature-category">
+              <h4>📦 After-Sales in My Orders</h4>
+              <ul>
+                <li>Review order and case history. Cancel eligible items before dispatch or request a full or partial return across shipments.</li>
+                <li>Report defective or incorrect goods. Statutory withdrawal is also available without an account.</li>
+                <li>Follow return instructions, submit proof of sending and see how many units have arrived or completed inspection.</li>
+                <li>Track refund progress separately from the return. Download the original invoice and any issued correction PDFs.</li>
+              </ul>
+            </div>
+            <div class="feature-category">
               <h4>🔎 Product Discovery</h4>
               <ul>
                 <li>Browse and view a comprehensive product catalog.</li>
@@ -466,6 +514,15 @@
           </mat-expansion-panel-header>
           <ng-template matExpansionPanelContent>
             <div class="feature-category">
+              <h4>🗂️ After-Sales in Purchase Operations</h4>
+              <ul>
+                <li>SuperAdmins can review cancellations, match withdrawals to orders and assess return requests.</li>
+                <li>Record partial receipts, inspect items and monitor inventory recovery for approved units.</li>
+                <li>Approve financial adjustments, submit authorized refunds and reconcile uncertain or external Stripe activity.</li>
+                <li>Manage invoice corrections and use the work queue to investigate overdue cases, failed PDFs and uncertain email delivery.</li>
+              </ul>
+            </div>
+            <div class="feature-category">
               <h4>🗂️ Product &amp; Catalog Management</h4>
               <ul>
                 <li>Full CRUD (Create, Read, Update, Delete) capabilities for products.</li>
@@ -552,6 +609,19 @@
                 <li>View and manage messages received from users via the 'Contact Us' page.</li>
               </ul>
             </div>
+          </ng-template>
+        </mat-expansion-panel>
+
+        <mat-expansion-panel #technicalPanel id="after-sales-panel">
+          <mat-expansion-panel-header #technicalHeader>
+            <mat-panel-title>LiliShop: Returns, Refunds &amp; Financial Integrity</mat-panel-title>
+          </mat-expansion-panel-header>
+          <ng-template matExpansionPanelContent>
+            <app-after-sales-details />
+            <a class="lili-btn lili-btn--primary" [href]="packageCGuide" target="_blank" rel="noopener noreferrer">
+              <mat-icon>menu_book</mat-icon>
+              Read the full Package C guide
+            </a>
           </ng-template>
         </mat-expansion-panel>
 
