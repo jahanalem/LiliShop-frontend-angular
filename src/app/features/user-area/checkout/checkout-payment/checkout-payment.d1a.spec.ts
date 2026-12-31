@@ -23,6 +23,7 @@ describe('D1a deferred card entry', () => {
     vi.useFakeTimers();
     vi.stubGlobal('location', new URL(origin));
     vi.stubGlobal('paymentConsent', () => true);
+    vi.stubGlobal('requestPaymentScript', vi.fn(runtime => runtime === 'clover'));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -81,8 +82,18 @@ describe('D1a deferred card entry', () => {
       input, complete, component: fixture.componentInstance };
   }
 
+  it('refuses a conflicting runtime even if a Stripe global is available', () => {
+    vi.stubGlobal('requestPaymentScript', () => false);
+    const { api, stripe, component } = setup();
+    expect(component.paymentForm()).toBe('unavailable');
+    expect(stripe.elements).not.toHaveBeenCalled();
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+    expect(api.confirmation).not.toHaveBeenCalled();
+  });
+
   it('mounts only the restricted deferred element and waits for explicit submit', async () => {
     const { api, elements, stripe, component, complete, theme, fixture, router } = setup();
+    expect(window.requestPaymentScript).toHaveBeenCalledExactlyOnceWith('clover');
     expect(stripe.elements).toHaveBeenCalledWith(expect.objectContaining({
       amount: 3625, currency: 'eur', mode: 'payment', captureMethod: 'automatic', allowedPaymentMethodTypes: ['card']
     }));

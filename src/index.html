@@ -194,12 +194,17 @@
 
   <!-- Stripe Loader with Consent Management (Deferred) -->
   <script>
-    // Defer execution until after main content loads
-    window.addEventListener('load', function() {
+    // Register the selector before Angular boots. Keep one runtime for the document.
+    (function() {
       'use strict';
 
       const COOKIE_CONSENT_KEY = 'cookie_consent';
       const STRIPE_CONSENT_KEY = 'stripe_consent';
+      // Only the isolated HTTPS host can receive a pilot origin. There, wait for
+      // checkout configuration even if consent was saved on a previous visit.
+      const pilotHost = location.protocol === 'https:' && location.hostname === 'localhost';
+      let runtime = pilotHost ? null : 'v3';
+      let activeScript;
 
       const cookieConsent = {
         init: function() {
@@ -235,16 +240,19 @@
         },
 
         loadStripe: function() {
-          if (document.getElementById('stripe-js')) return;
+          if (!runtime || !window.paymentConsent() || activeScript || window.Stripe || document.getElementById('stripe-js')) return;
           const script = document.createElement('script');
           script.id = 'stripe-js';
-          script.src = 'https://js.stripe.com/clover/stripe.js';
+          script.src = runtime === 'clover' ? 'https://js.stripe.com/clover/stripe.js' : 'https://js.stripe.com/v3/';
           script.onerror = () => {
+            if (activeScript !== script) return;
+            activeScript = undefined;
             script.remove();
             window.dispatchEvent(new Event('payment-script-failed'));
           };
           script.async = true;
           script.crossOrigin = 'anonymous';
+          activeScript = script;
           document.body.appendChild(script);
         },
 
@@ -270,13 +278,20 @@
       // Initialize cookie consent
       window.paymentConsent = () => cookieConsent.getConsent(COOKIE_CONSENT_KEY) === true &&
         cookieConsent.getConsent(STRIPE_CONSENT_KEY) === true;
-      window.retryPaymentScript = () => { if (window.paymentConsent()) cookieConsent.loadStripe(); };
-      cookieConsent.init();
+      window.requestPaymentScript = requested => {
+        if (requested !== 'v3' && requested !== 'clover') return false;
+        if (runtime && runtime !== requested) return false;
+        if (!activeScript && (window.Stripe || document.getElementById('stripe-js'))) return false;
+        runtime = requested;
+        cookieConsent.loadStripe();
+        return true;
+      };
+      window.addEventListener('load', () => cookieConsent.init());
 
       // Expose to global scope
       window.handleAccept = () => cookieConsent.handleAccept();
       window.handleDecline = () => cookieConsent.handleDecline();
-    });
+    })();
   </script>
 </body>
 </html>

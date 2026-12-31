@@ -11,14 +11,14 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
   const root = 'app-checkout-payment';
   const submit = root + ' button[mat-raised-button]';
 
-  function install(scenario: 'paid' | 'decline' | 'pending' | 'review' | 'lost' | 'return' | 'other', lang = 'en') {
+  function install(scenario: 'legacy' | 'paid' | 'decline' | 'pending' | 'review' | 'lost' | 'return' | 'other', lang = 'en') {
     const origin = Cypress.config('baseUrl')!;
     expect(origin).to.match(/^https:\/\/localhost:\d+$/);
     const expiresAt = new Date(Date.now() + 600000).toISOString();
     const view = { ...base, id: checkout, attemptId: 'original', orderId: 32, shippingQuoteId: 'offer', expiresAt };
     const calls = { mounts: 0, scripts: 0, submit: 0, start: 0, permission: 0, confirmed: 0, reads: 0, legacy: 0 };
-    let pilot = true;
-    const verified = () => (scenario === 'paid' || scenario === 'return') && calls.reads > 1;
+    let pilot = scenario !== 'legacy';
+    const verified = () => ['legacy', 'paid', 'return'].includes(scenario) && calls.reads > 1;
     cy.intercept('**/api/**', req => {
       const path = new URL(req.url).pathname.slice(5);
       if (path === 'basket') return req.reply({ body: basket });
@@ -30,10 +30,16 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
         if (path === 'checkout/quoted') {
           calls.start++;
           expect(req.body.purchase.requestKey).to.equal('stable');
-          expect(req.headers['x-card-element-origin']).to.equal(origin);
+          expect(req.headers['x-card-element-origin']).to.equal(pilot ? origin : undefined);
           return req.reply({ body: { ...view, state: 'Ready' } });
         }
+        if (path === 'checkout/' + checkout + '/confirmation') {
+          expect(scenario).to.equal('legacy');
+          calls.permission++;
+          return req.reply({ body: { checkout: { ...view, state: 'Ready' }, clientSecret: 'D1A_CANARY' } });
+        }
         if (path === 'checkout/' + checkout + '/card-element/confirmation') {
+          expect(pilot).to.equal(true);
           calls.permission++;
           expect(req.body).to.include({ attemptId: 'original', currency: 'eur', totalMinor: 3625, origin });
           if (scenario === 'lost') return req.reply({ statusCode: 503, body: { code: 'checkout_temporarily_unavailable' } });
@@ -76,16 +82,26 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
       const append = win.Node.prototype.appendChild;
       win.Node.prototype.appendChild = function<T extends Node>(child: T): T {
         if (child instanceof win.HTMLScriptElement && child.src.startsWith('https://js.stripe.com/')) {
-          expect(child.src).to.equal('https://js.stripe.com/clover/stripe.js');
+          expect(child.src).to.equal(pilot ? 'https://js.stripe.com/clover/stripe.js' : 'https://js.stripe.com/v3/');
+          expect(child.id).to.equal('stripe-js');
+          expect(child.crossOrigin).to.equal('anonymous');
           calls.scripts++;
           Object.assign(win, { Stripe: () => ({
             elements: (options: any) => ({
               create: (type: string, presentation: any) => {
                 if (type !== 'payment') {
                   expect(pilot).to.equal(false);
-                  calls.legacy++;
-                  return { mount() {}, on() {}, update() {}, destroy() {} };
+                  expect(type).to.equal(['cardNumber', 'cardExpiry', 'cardCvc'][calls.legacy++]);
+                  if (type === 'cardNumber') expect(presentation.disableLink).to.equal(true);
+                  return {
+                    mount(node: HTMLElement) { node.textContent = 'Synthetic ' + type; },
+                    update() {}, destroy() {},
+                    on(event: string, handler: (value: unknown) => void) {
+                      if (event === 'change') handler({ elementType: type, complete: true });
+                    }
+                  };
                 }
+                expect(pilot).to.equal(true);
                 expect(options.allowedPaymentMethodTypes).to.deep.equal(['card']);
                 expect(options.amount).to.equal(3625);
                 expect(options.captureMethod).to.equal('automatic');
@@ -106,7 +122,14 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
               update() {},
               submit: async () => { calls.submit++; return {}; }
             }),
+            confirmCardPayment: async (_secret: string, args: any) => {
+              expect(pilot).to.equal(false);
+              expect(args.payment_method.billing_details.name).to.equal('Test Buyer');
+              calls.confirmed++;
+              return { paymentIntent: { status: 'succeeded' } };
+            },
             confirmPayment: async (args: any) => {
+              expect(pilot).to.equal(true);
               calls.confirmed++;
               expect(args.redirect).to.equal('if_required');
               expect(args.confirmParams.return_url).to.equal(origin + '/payments/return');
@@ -122,7 +145,7 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
     return { calls, rollback: () => pilot = false };
   }
 
-  function pay() {
+  function pay(legacy = false) {
     cy.visit('/basket');
     cy.contains('button', 'Accept').click();
     cy.get('button[routerLink="/checkout"]').click();
@@ -130,7 +153,10 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
     cy.get('app-checkout-shipping-quote button').click();
     cy.get('app-checkout-delivery button[cdkStepperNext]').click();
     cy.get('app-checkout-review button[mat-raised-button]').click();
-    cy.contains(root, 'Synthetic card').should('be.visible');
+    if (legacy) cy.get(root + ' .stripe-element').should('have.length', 3).and('be.visible').each((field, index) => {
+      expect(field.text()).to.equal('Synthetic ' + ['cardNumber', 'cardExpiry', 'cardCvc'][index]);
+    });
+    else cy.contains(root, 'Synthetic card').should('be.visible');
     cy.get(root + ' input').first().type('Test Buyer');
     cy.get(submit).should('be.enabled').click();
   }
@@ -141,6 +167,34 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
     cy.window().then(win => expect(JSON.stringify([win.localStorage, win.sessionStorage])).not.to.contain('D1A_CANARY'));
     cy.get('body').should('not.contain.text', 'D1A_CANARY');
   }
+
+  it('requires both consent and runtime selection and rejects a switch in the same document', () => {
+    const { calls } = install('paid');
+    cy.visit('/basket');
+    cy.contains('button', 'Accept').click();
+    cy.window().then(win => {
+      const { handleDecline, handleAccept, requestPaymentScript } = win as unknown as {
+        handleDecline(): void; handleAccept(): void; requestPaymentScript(runtime: string): boolean;
+      };
+      expect(calls.scripts).to.equal(0);
+      handleDecline();
+      expect(requestPaymentScript('clover')).to.equal(true);
+      expect(calls.scripts).to.equal(0);
+      handleAccept();
+      handleAccept();
+      expect(requestPaymentScript('clover')).to.equal(true);
+      expect(requestPaymentScript('v3')).to.equal(false);
+      expect(calls).to.include({ scripts: 1, start: 0, permission: 0, confirmed: 0 });
+    });
+  });
+
+  it('uses only v3 and the original confirmation route when the pilot origin is absent', () => {
+    const { calls } = install('legacy');
+    pay(true);
+    cy.location('pathname').should('eq', '/checkout/success');
+    cy.then(() => expect(calls).to.include({ scripts: 1, legacy: 3, mounts: 0, submit: 0, start: 1, permission: 1, confirmed: 1 }));
+    clean();
+  });
 
   it('submits once and waits for verified status before navigation', () => {
     const { calls } = install('paid');
@@ -165,7 +219,7 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
       cy.reload();
       cy.wrap(calls).its('legacy').should('eq', 3);
       cy.wrap(calls).its('reads').should('be.greaterThan', 0);
-      cy.then(() => expect(calls).to.include({ start: 1, permission: 1, confirmed: scenario === 'decline' ? 1 : 0 }));
+      cy.then(() => expect(calls).to.include({ scripts: 2, start: 1, permission: 1, confirmed: scenario === 'decline' ? 1 : 0 }));
       clean();
     });
   }

@@ -296,7 +296,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         if (config.cardElementOrigin != null && (location.protocol !== 'https:' ||
             config.cardElementOrigin !== location.origin || location.hostname !== 'localhost'))
           throw new Error('Payment form unavailable');
-        if (!canUseStripe()) window.retryPaymentScript?.();
+        // Never reuse a previous runtime after a rollout change. A reload selects it afresh.
+        if (!window.requestPaymentScript?.(config.cardElementOrigin ? 'clover' : 'v3'))
+          throw new Error('Payment form unavailable');
         return canUseStripe() ? of(config)
           : timer(0, 100).pipe(filter(canUseStripe), take(1), map(() => config));
       }),

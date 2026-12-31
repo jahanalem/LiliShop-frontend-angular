@@ -3,7 +3,7 @@ import type { Stripe, StripeElementLocale } from '@stripe/stripe-js';
 declare global {
   interface Window {
     paymentConsent?: () => boolean;
-    retryPaymentScript?: () => void;
+    requestPaymentScript?: (runtime: 'v3' | 'clover') => boolean;
   }
 }
 

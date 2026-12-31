@@ -56,15 +56,22 @@ describe('rendered A4 payment states',()=>{
     component.cardNumberValid.set(true);component.cardExpiryValid.set(true);component.cardCvcValid.set(true);fixture.detectChanges();
     return {fixture,component,service,router};
   }
-  beforeEach(()=>{vi.stubGlobal('paymentConsent',()=>true);stripeConstructor.mockClear();vi.stubGlobal('Stripe',stripeConstructor);stripe.confirmCardPayment.mockReset();stripe.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});vi.useFakeTimers();});
+  beforeEach(()=>{
+    vi.stubGlobal('paymentConsent',()=>true);
+    vi.stubGlobal('requestPaymentScript',vi.fn(runtime=>runtime==='v3'));
+    stripeConstructor.mockClear();vi.stubGlobal('Stripe',stripeConstructor);stripe.confirmCardPayment.mockReset();
+    stripe.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});vi.useFakeTimers();
+  });
   afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
   it('uses the server-selected public key before mounting Stripe',()=>{
     const {fixture,service}=render();
     expect(service.paymentConfiguration).toHaveBeenCalledOnce();
+    expect(window.requestPaymentScript).toHaveBeenCalledExactlyOnceWith('v3');
     expect(stripeConstructor).toHaveBeenCalledWith('pk_test_deployment');fixture.destroy();
   });
   it('waits for deployment configuration even when Stripe.js is already loaded',()=>{
     const config=new Subject<any>();const {fixture,component}=render({paymentConfiguration:()=>config});
+    expect(window.requestPaymentScript).not.toHaveBeenCalled();
     expect(stripeConstructor).not.toHaveBeenCalled();expect(component.cardNumber).toBeUndefined();
     config.next({publishableKey:'pk_test_anotherdeployment'});config.complete();
     expect(stripeConstructor).toHaveBeenCalledWith('pk_test_anotherdeployment');fixture.destroy();
