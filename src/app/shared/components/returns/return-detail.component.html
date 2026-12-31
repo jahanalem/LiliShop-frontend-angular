@@ -26,6 +26,14 @@
   @for (l of c.items; track key(l)) {
     <p>{{t('Line')}} {{l.orderItemId}} · <bdi>{{l.shipmentId}}</bdi> · {{t('Requested')}} {{l.requested}}
       @if (l.state!=='Released') { · {{t(c.state==='NoReturn' ? 'NoReturn' : l.state)}} {{l.requested - l.released}} } · {{t('Released')}} {{l.released}}</p>
+    @if (l.requested > l.released && c.state!=='NoReturn') {
+      <p data-cy="physical-progress">{{t('GoodsReceived')}} {{l.received || 0}} / {{l.requested - l.released}}
+        @if (l.received) {
+          · {{t('Inspected')}} {{l.inspected || 0}} / {{l.received}}
+          · {{t(l.inspected===l.received ? 'InspectionDone' : 'InspectionPending')}}
+        }
+      </p>
+    }
   }
   @if (c.instructions) { <h4>{{t('Instructions')}}</h4><p class="literal">{{c.instructions}}</p> }
   @if (staff) {

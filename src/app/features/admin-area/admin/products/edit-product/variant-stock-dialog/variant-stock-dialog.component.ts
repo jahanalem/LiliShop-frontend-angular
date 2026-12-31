@@ -104,7 +104,9 @@ export class VariantStockDialogComponent implements OnInit {
       Reserve: TranslationKeys.Admin.Inventory.TypeReserve,
       ReleaseReservation: TranslationKeys.Admin.Inventory.TypeReleaseReservation,
       Deduct: TranslationKeys.Admin.Inventory.TypeDeduct,
-      Refund: TranslationKeys.Admin.Inventory.TypeRefund
+      Refund: TranslationKeys.Admin.Inventory.TypeRefund,
+      ReturnToStock: TranslationKeys.Admin.Inventory.TypeReturnToStock,
+      CancellationRestock: TranslationKeys.Admin.Inventory.TypeCancellationRestock
     };
     return labels[type] ?? type;
   }

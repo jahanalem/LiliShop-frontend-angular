@@ -1,0 +1,116 @@
+<app-ops-nav />
+<h1>{{t('WWarehouse')}}</h1>
+@if (!enabled() && !busy()) { <p class="attention">{{t('WPaused')}}</p> }
+@else if (!posting() && !busy()) { <p class="attention">{{t('WPostingPaused')}}</p> }
+@if (failed()) { <p role="alert">{{t('RUnavailable')}}</p> }
+@if (target(); as task) {
+  <app-warehouse-form [target]="task" (done)="finish($event)" />
+} @else {
+  <fieldset [disabled]="busy()">
+    @if (match(); as selected) {
+      <p class="attention">{{t('WMatch')}} <bdi>{{selected.receiptKey}}</bdi> · {{selected.exceptional}}
+        <button mat-button (click)="match.set(null)">{{t('WClose')}}</button>
+      </p>
+    }
+    @if (detail(); as c) {
+      <div class="actions">
+        <button mat-button (click)="load()">{{t('RBack')}}</button>
+        <button mat-button (click)="open(c.id)">{{t('RRefresh')}}</button>
+      </div>
+      <h2>{{label(c.kind)}} · {{t('ROrder')}} {{c.orderId}}</h2>
+      <p>{{t('RSeparate')}}</p>
+      @for (l of c.lines; track l.id) {
+        <article>
+          <strong>{{l.name}} · {{l.sku}} · {{t('RLine')}} {{l.orderItemId}}</strong>
+          @if (l.shipmentId) { <p>{{t('RParcel')}} <bdi>{{l.shipmentId}}</bdi></p> }
+          <dl>
+            <dt>{{t('WHeld')}}</dt><dd>{{l.held}}</dd>
+            @if (l.shipmentId) { <dt>{{t('WReceived')}}</dt><dd>{{l.received}}</dd> }
+            <dt>{{t('WRemaining')}}</dt><dd>{{l.available}}</dd>
+            <dt>{{t('WFinal')}}</dt><dd>{{l.final}}</dd>
+            <dt>{{t('WPosted')}}</dt><dd>{{l.posted}}</dd>
+          </dl>
+          @if (l.state==='Reserved') { <p class="attention">{{t('WAssessFirst')}}</p> }
+          @if (enabled() && l.available > 0) {
+            @if (l.shipmentId) {
+              <button mat-flat-button data-cy="receive" (click)="target.set({kind:'Receive',detail:c,line:l,exception:match() || undefined})">
+                {{t(match()?'WMatch':'WReceive')}}</button>
+            } @else if (!match()) {
+              <button mat-flat-button data-cy="cancellation" (click)="target.set({kind:'Inspect',detail:c,line:l})">{{t('WConfirmCustody')}}</button>
+            }
+          }
+          @for (r of c.receipts; track r.id) {
+            @if (r.caseItemId===l.id) {
+              <section class="panel">
+                <strong>{{t('WScan')}} <bdi>{{r.receiptKey}}</bdi></strong>
+                <p>{{time(r.receivedAt)}} UTC · {{r.location}} · {{r.condition}} · {{r.evidence}} · {{t('WActor')}} {{r.receiverId}}</p>
+                <p>{{t('WReceived')}} {{r.allocated}} · {{t('WUnclassified')}} {{r.unclassified}} · {{t('WException')}} {{r.exceptional}}</p>
+                @if (enabled() && !match() && r.unclassified && l.state==='Accepted') {
+                  <button mat-flat-button data-cy="inspect" (click)="target.set({kind:'Inspect',detail:c,line:l,receipt:r})">{{t('WInspect')}}</button>
+                }
+              </section>
+            }
+          }
+          @for (d of c.decisions; track d.id) {
+            @if (d.caseItemId===l.id) {
+              <section class="panel">
+                <strong>{{t('W'+d.outcome)}} × {{d.quantity}} · {{t('W'+d.state)}}</strong>
+                <p><bdi>{{d.decisionKey}}</bdi> · {{d.location}} · {{d.evidence}} · {{time(d.custodyAt)}} UTC · {{t('WActor')}} {{d.inspectorId}}</p>
+                @if (d.remaining) {
+                  <p>{{t('WReassess')}} {{d.remaining}}</p>
+                  @if (enabled() && !match()) {
+                    <button mat-button data-cy="reassess" (click)="target.set({kind:'Inspect',detail:c,line:l,decision:d})">{{t('WReassess')}}</button>
+                  }
+                }
+                @if (d.movementId) {
+                  <p>{{t('WLedger')}} #{{d.movementId}} · {{t('W'+d.movement)}} +{{d.delta}} · {{time(d.postedAt)}} UTC</p>
+                }
+                @if (d.issue) { <p class="attention">{{t('W'+d.issue)}}</p> }
+                @if (d.attempts) { <p>{{t('WAttempts')}} {{d.attempts}} @if (d.nextAttemptAt) { · {{time(d.nextAttemptAt)}} UTC }</p> }
+                @if (posting() && d.state==='Review' && !d.movementId && !match()) {
+                  <button mat-button (click)="target.set({kind:'Retry',detail:c,decision:d})">{{t('WRetry')}}</button>
+                }
+              </section>
+            }
+          }
+        </article>
+      }
+      <details>
+        <summary>{{t('RHistory')}}</summary>
+        @for (e of c.history; track e.id) {
+          <p>{{time(e.recordedAt)}} UTC · {{t('R'+e.action)}} · {{e.actorId}} · {{e.actorId ? e.reason : t('W'+e.reason)}}</p>
+        }
+      </details>
+    } @else {
+      <details [open]="exceptions().length>0">
+        <summary>{{t('WException')}} ({{exceptions().length}})</summary>
+        @if (enabled()) {
+          <button mat-button data-cy="unmatched" (click)="match.set(null); target.set({kind:'Receive'})">{{t('WUnmatched')}}</button>
+        }
+        @for (r of exceptions(); track r.id) {
+          <article>
+            <strong><bdi>{{r.receiptKey}}</bdi> × {{r.exceptional}}</strong>
+            <p>{{time(r.receivedAt)}} UTC · {{r.location}} · {{r.condition}} · {{r.evidence}} · {{t('WActor')}} {{r.receiverId}}</p>
+            <p>{{t('WObservedProduct')}} {{r.productId || '—'}} · {{t('WObservedVariant')}} {{r.variantId || '—'}}</p>
+            @if (enabled()) { <button mat-button (click)="match.set(r)">{{t('WMatch')}}</button> }
+          </article>
+        }
+        @if (moreExceptions) { <button mat-button (click)="load(null,false,true)">{{t('RMore')}}</button> }
+      </details>
+      <div class="actions">
+        <label>{{t('ROrder')}}<input type="number" min="1" [(ngModel)]="orderId"></label>
+        <label><input type="checkbox" [(ngModel)]="workOnly"> {{t('WOpen')}}</label>
+        <button mat-button (click)="load()">{{t('RRefresh')}}</button>
+      </div>
+      @for (row of rows(); track row.id) {
+        <article>
+          <strong>{{label(row.kind)}} · {{t('ROrder')}} {{row.orderId}}</strong>
+          <p>{{t('WOutstanding')}} {{row.outstanding}} · {{t('WInspect')}} {{row.inspection}} · {{t('WPosted')}} {{row.posted}}</p>
+          <p [class.attention]="row.review">{{t('WJobs')}} {{row.pending}} · {{t('WReview')}} {{row.review}}</p>
+          <button mat-stroked-button data-cy="warehouse-case" (click)="open(row.id)"><bdi>{{row.id}}</bdi></button>
+        </article>
+      } @empty { @if (!busy()) { <p>{{t('REmpty')}}</p> } }
+      @if (more) { <button mat-button (click)="load(null,true)">{{t('RMore')}}</button> }
+    }
+  </fieldset>
+}

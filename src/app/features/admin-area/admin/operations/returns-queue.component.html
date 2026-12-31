@@ -2,6 +2,9 @@
 <h1>{{t('Queue')}}</h1>
 @if (selected(); as c) {
   <button mat-button [disabled]="busy() || error()==='Uncertain'" (click)="load()">{{t('Back')}}</button>
+  @if (c.items.length && c.state!=='NoReturn' && c.state!=='Released' && c.state!=='Declined') {
+    <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:c.id}">{{t('WarehouseLink')}}</a>
+  }
   <app-return-detail [detail]="c" [staff]="true" [balances]="balances" (saved)="open(c.id)" />
   <section class="panel">
     <h3>{{t('Decision')}}</h3>

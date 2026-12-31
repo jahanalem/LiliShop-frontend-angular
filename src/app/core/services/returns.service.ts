@@ -8,7 +8,7 @@ import { LanguageService } from './language.service';
 
 export interface Availability { enabled:boolean; voluntary:boolean; revision:string; content:string; voluntaryTerms:string }
 export interface Units { shipmentId:string; orderItemId:number; quantity:number }
-export interface ReturnLine extends Omit<Units,'quantity'> { released:number; state:string; requested:number }
+export interface ReturnLine extends Omit<Units,'quantity'> { released:number; state:string; requested:number; received?:number; inspected?:number }
 export interface Capacity { shipmentId:string; orderItemId:number; name:string; dispatched:number; available:number }
 export interface Intake {
   kind:string; culture:string; name:string; email:string; contract:string; statement:string;

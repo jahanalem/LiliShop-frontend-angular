@@ -46,6 +46,9 @@
           </td>
           <td>
             {{ row.reason }}
+            @if (row.dispositionId) {
+              <span class="order-ref">{{ TranslationKeys.Admin.Inventory.Disposition | translate }} <bdi>{{row.dispositionId}}</bdi> · #{{row.id}}</span>
+            }
             @if (row.orderId) {
               <span class="order-ref">{{ TranslationKeys.Admin.Inventory.Order | translate }} #{{ row.orderId }}</span>
             }

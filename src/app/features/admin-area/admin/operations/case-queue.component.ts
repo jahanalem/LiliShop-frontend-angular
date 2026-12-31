@@ -27,7 +27,10 @@ import { OperationsDisplay, OperationsNavComponent, OperationsTextPipe } from '.
           <h2>{{ ('Case' + d.case.state) | opsText }}</h2>
           <bdi>{{ d.case.id }}</bdi>
           @if (d.case.orderId) { <a [routerLink]="['/admin/operations/orders', d.case.orderId]">{{ 'Order' | opsText }} #{{ d.case.orderId }}</a> }
-          @if (d.case.remedy === 'Outstanding') { <p>{{ 'CaseDue' | opsText }}</p> }
+          @if (d.case.remedy === 'Outstanding') { <p>{{ 'CaseDue' | opsText }}</p>
+            @if (d.case.state==='Cancelled') {
+              <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:d.case.id}">{{ 'WWarehouse' | opsText }}</a>
+            } }
           @if (d.case.state === 'Pending' || d.case.state === 'Review') {
             <p>{{ 'CaseAttempts' | opsText }} {{ d.attempts }} · {{ time(d.nextAttemptAt) }} UTC</p>
             <mat-form-field appearance="outline">

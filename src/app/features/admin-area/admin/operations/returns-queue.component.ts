@@ -1,5 +1,6 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { map, of, switchMap } from 'rxjs';
@@ -10,7 +11,7 @@ import { ReturnDetailComponent } from 'src/app/shared/components/returns/return-
 import { OperationsNavComponent } from './operations-ui';
 
 @Component({
-  standalone:true, imports:[OperationsNavComponent, DeclarationComponent, ReturnDetailComponent, FormsModule, MatButtonModule],
+  standalone:true, imports:[RouterLink,OperationsNavComponent, DeclarationComponent, ReturnDetailComponent, FormsModule, MatButtonModule],
   styleUrls:['../../../../shared/components/returns/returns.scss'], templateUrl:'./returns-queue.component.html'
 })
 export class ReturnsQueueComponent extends CaseWriter implements OnInit {

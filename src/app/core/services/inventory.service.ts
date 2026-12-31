@@ -6,7 +6,7 @@ import { IVariantInventory } from 'src/app/shared/models/productVariant';
 import { environment } from 'src/environments/environment';
 
 export type InventoryTransactionType =
-  'Receive' | 'Adjust' | 'Reserve' | 'ReleaseReservation' | 'Deduct' | 'Refund';
+  'Receive' | 'Adjust' | 'Reserve' | 'ReleaseReservation' | 'Deduct' | 'Refund' | 'ReturnToStock' | 'CancellationRestock';
 
 export interface IInventoryTransaction {
   id: number;
@@ -15,6 +15,7 @@ export interface IInventoryTransaction {
   type: InventoryTransactionType;
   reason?: string | null;
   orderId?: number | null;
+  dispositionId?: string | null;
   performedBy?: string | null;
   createdDate?: string | null;
 }

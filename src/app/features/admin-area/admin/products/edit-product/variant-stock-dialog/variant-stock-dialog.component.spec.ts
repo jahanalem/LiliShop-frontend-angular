@@ -85,6 +85,12 @@ describe('VariantStockDialogComponent', () => {
     expect(dialogRefMock.close).toHaveBeenLastCalledWith(12);
   });
 
+  it('labels physical recoveries separately from historical refunds', () => {
+    expect(component.typeLabel('ReturnToStock')).toBe('Admin.Inventory.TypeReturnToStock');
+    expect(component.typeLabel('CancellationRestock')).toBe('Admin.Inventory.TypeCancellationRestock');
+    expect(component.typeLabel('Refund')).toBe('Admin.Inventory.TypeRefund');
+  });
+
   it('surfaces a server rejection without changing the quantity', () => {
     inventoryServiceMock.adjust.mockReturnValue(
       throwError(() => ({ error: { message: 'The adjustment would push available stock below zero.' } })));

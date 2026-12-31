@@ -1,0 +1,44 @@
+@let x = target;
+<section class="panel" data-cy="warehouse-form">
+  <h2>{{t('W'+x.kind)}}</h2>
+  @if (x.line; as line) {
+    <p>{{line.name}} · {{line.sku}} · {{t('WProduct')}} {{line.productId}} · {{t('WVariant')}} {{line.variantId}}</p>
+    <p>{{t('WRemaining')}} {{limit}} · <bdi>{{x.receipt?.receiptKey || x.decision?.decisionKey || line.shipmentId}}</bdi></p>
+  }
+  @if (x.exception) { <p>{{t('WMatch')}} {{x.exception.receiptKey}} · {{x.exception.exceptional}}</p> }
+  @if (x.kind==='Retry') { <p class="attention">{{t('WRetryHint')}} · {{x.decision?.decisionKey}}</p> }
+  <fieldset [disabled]="busy() || !!pending()">
+    @if (x.kind!=='Retry') {
+      <div class="fields">
+        <label>{{t(x.kind==='Receive'?'WScan':'WDecision')}}<input data-cy="key" maxlength="100" [(ngModel)]="key"></label>
+        <label>{{t('WQty')}}<input data-cy="quantity" type="number" min="1" [(ngModel)]="quantity"></label>
+        <label>{{t('ROccurred')}}<input data-cy="time" type="datetime-local" step="1" [(ngModel)]="occurred"></label>
+        <label>{{t('WLocation')}}<input data-cy="location" maxlength="100" [(ngModel)]="location"></label>
+        @if (x.kind==='Receive') {
+          <label>{{t('WCondition')}}<input data-cy="condition" maxlength="80" [(ngModel)]="condition"></label>
+        } @else {
+          <label>{{t('WOutcome')}}<select data-cy="outcome" [(ngModel)]="outcome">
+            <option value="">—</option>
+            @for (o of outcomes; track o) {
+              @if (!x.decision || o!=='Quarantine') { <option [value]="o">{{t('W'+o)}}</option> }
+            }
+          </select></label>
+        }
+        @if (x.kind==='Receive' || outcome==='Sellable') {
+          <label>{{t('WObservedProduct')}}<input data-cy="product" type="number" min="1" [(ngModel)]="productId"></label>
+          <label>{{t('WObservedVariant')}}<input data-cy="variant" type="number" min="1" [(ngModel)]="variantId"></label>
+        }
+        <label>{{t('RProof')}}<input data-cy="proof" maxlength="300" [(ngModel)]="evidence"></label>
+      </div>
+      @if (x.kind==='Receive') { <p>{{t('WExceptionHint')}}</p> }
+      @if (x.kind==='Inspect') { <p>{{t('WInspectHint')}}</p> }
+    }
+    <label>{{t('RReason')}}<input data-cy="reason" maxlength="300" [(ngModel)]="reason"></label>
+    <label><input data-cy="verified" type="checkbox" [(ngModel)]="verified"> {{t('WVerify')}}</label>
+  </fieldset>
+  @if (error()) { <p role="alert">{{t(error())}}</p> }
+  <div class="actions">
+    <button mat-button [disabled]="busy() || !!pending()" (click)="done.emit(false)">{{t('WClose')}}</button>
+    <button mat-flat-button data-cy="save" [disabled]="busy()" (click)="save()">{{t('RSave')}}</button>
+  </div>
+</section>
