@@ -44,6 +44,7 @@
           } @else {
             <button type="button" mat-stroked-button (click)="caseOrder.set(d.id)">{{ 'CaseOrder' | opsText }}</button>
           }
+          <a mat-stroked-button routerLink="/admin/operations/finance" [queryParams]="{order:d.id}">{{t('FTitle')}}</a>
           <app-order-parcels [orderId]="d.id" />
         } @else {
           <p class="muted">{{ 'HistoricalOrder' | opsText }}</p>

@@ -1,0 +1,184 @@
+<app-ops-nav />
+<h1>{{t('FTitle')}}</h1>
+<p>{{t('FHelp')}}</p>
+@if (saved()) { <p role="status">{{t(saved())}}</p> }
+@if (error()) { <p class="attention" role="alert">{{t(error())}}</p> }
+@if (busy()) { <p role="status">{{t('Loading')}}</p> }
+@if (retry) { <button mat-flat-button [disabled]="busy()" (click)="resend()">{{t('FRetry')}}</button> }
+<fieldset [disabled]="busy()">
+  @if (view(); as v) {
+    <div class="actions">
+      <button mat-button (click)="queue()">{{t('RBack')}}</button>
+      <button mat-button (click)="review(v.orderId)">{{t('RRefresh')}}</button>
+    </div>
+    <h2>{{t('ROrder')}} #{{v.orderId}} · {{t('Invoice')}} <bdi>{{v.invoiceNumber ?? t('FAwaitOriginal')}}</bdi></h2>
+    @if (v.urgent) { <p class="attention">{{t('FUrgent')}}</p> }
+    @if (v.block) { <p class="attention" role="alert">{{t('F'+v.block)}}</p> }
+    @if (v.cash; as c) {
+      <article>
+        <h3>{{t('FCash')}}</h3>
+        @if (c.issue && c.issue!==v.block) { <p class="attention">{{t('F'+c.issue)}}</p> }
+        <dl class="metrics">
+          @for (m of [['FCaptured',c.capturedMinor],['FSuccess',c.successfulMinor],['FHeld',c.heldMinor],
+            ['FExternal',c.externalMinor],['FRaw',c.rawRemainingMinor],['FAvailable',c.displayRemainingMinor]]; track $index) {
+            <div><dt>{{t(''+m[0])}}</dt><dd><bdi>{{(+m[1])/100 | money:'eur'}}</bdi></dd></div>
+          }
+        </dl>
+      </article>
+    }
+    @for (c of v.cases; track c.id) {
+      <section class="summary">
+        <strong>{{caseText(c)}}</strong>
+        <small><bdi>{{c.id}}</bdi></small>
+        <p>{{t('RRepayBy')}} <bdi>{{c.repayBy ?? t('NotRecorded')}}</bdi> · {{t('FReviewAt')}} {{time(c.reviewAt)}}</p>
+        @for (e of c.evidence;track $index) { <span>{{t('R'+e.split('/')[0])}} · {{t('R'+e.split('/')[1])}} </span> }
+      </section>
+    }
+    <h2>{{t('FBasis')}}</h2>
+    @for (s of v.sources; track $index) {
+      <article>
+        <strong>{{s.name ?? t('FFreight')}} @if (s.orderItemId) { #{{s.orderItemId}} } · {{s.budget.rateBps/100}}%</strong>
+        @if (s.listUnitMinor!==null && s.unitMinor!==null) {
+          <p>{{t('FQty')}} {{s.purchased}} · {{t('FList')}} <bdi>{{s.listUnitMinor/100 | money:'eur'}}</bdi> · {{t('FUnit')}} <bdi>{{s.unitMinor/100 | money:'eur'}}</bdi></p>
+        }
+        <p>{{t('FGross')}} <bdi>{{s.budget.originalMinor/100 | money:'eur'}}</bdi> · {{t('FNet')}} <bdi>{{s.originalNetMinor/100 | money:'eur'}}</bdi> ·
+          {{t('FTax')}} <bdi>{{s.originalTaxMinor/100 | money:'eur'}}</bdi></p>
+        <p>{{t('FProduct')}} <bdi>{{s.productDiscountMinor/100 | money:'eur'}}</bdi> · {{t('FOrder')}} <bdi>{{s.orderDiscountMinor/100 | money:'eur'}}</bdi></p>
+        <p>{{t('FCredited')}} <bdi>{{s.budget.creditedMinor/100 | money:'eur'}}</bdi> ·
+          <strong>{{t('FRemaining')}} <bdi>{{(s.budget.originalMinor-s.budget.creditedMinor)/100 | money:'eur'}}</bdi></strong></p>
+      </article>
+    }
+    <h2>{{t('FHistory')}}</h2>
+    @for (h of v.history; track h.id) {
+      <article>
+        <strong><bdi>{{h.remedyKey}}</bdi> · {{t('F'+h.kind)}} · {{t('F'+h.cashState)}} <bdi>{{h.cashMinor/100 | money:'eur'}}</bdi></strong>
+        <p>{{time(h.approvedAt)}} · <bdi>{{h.policyReference}}</bdi> · <bdi>{{h.reason}}</bdi></p>
+        <p>{{t('FAccounting')}} · {{t('F'+h.accountingState)}} / {{t('FDocument')}} · {{t('F'+h.documentState)}}</p>
+        <details><summary>{{t('Details')}}</summary>
+          <small><bdi>{{h.id}}</bdi> @if (h.caseId) { · {{t('FCase')}} <bdi>{{h.caseId}}</bdi> }</small>
+          <ng-container *ngTemplateOutlet="slices; context:{$implicit:h.items}" /></details>
+      </article>
+    }
+    @for (e of v.events; track $index) {
+      <p>{{time(e.at)}} · {{t('F'+e.action)}} · {{t('FStaff')}} {{e.actorId}} · <bdi>{{e.reason}}</bdi> @if (e.adjustmentId) { · <bdi>{{e.adjustmentId.slice(0,8)}}</bdi> }</p>
+    }
+    @if (v.enabled && !retry) {
+      <details class="panel">
+        <summary>{{t('FClaim')}}</summary>
+        <label>{{t('FReason')}}<input data-cy="claim" maxlength="300" [(ngModel)]="claim" /></label>
+        <button mat-stroked-button [disabled]="!claim.trim()" (click)="record()">{{t('FClaim')}}</button>
+      </details>
+      @if (v.voidableId) {
+        <details class="panel">
+          <summary>{{t('FWithdraw')}}</summary>
+          @for (h of v.history; track h.id) {
+            @if (h.id===v.voidableId) { <strong><bdi>{{h.remedyKey}}</bdi> · <bdi>{{h.cashMinor/100 | money:'eur'}}</bdi></strong> }
+          }
+          <label>{{t('FProof')}}<input maxlength="96" [(ngModel)]="proof" (ngModelChange)="withdrawn=false" /></label>
+          <label>{{t('FReason')}}<input maxlength="200" [(ngModel)]="note" (ngModelChange)="withdrawn=false" /></label>
+          <label><input type="checkbox" [(ngModel)]="withdrawn" /> {{t('FVoidCheck')}}</label>
+          <button mat-stroked-button [disabled]="!withdrawn || !note.trim() || !proof.trim()" (click)="withdraw()">{{t('FWithdraw')}}</button>
+        </details>
+      }
+      @if (v.sources.length) {
+        <h2>{{t('FNew')}}</h2>
+        @if (!v.reservationsEnabled) { <p class="attention">{{t('Fpaused')}}</p> }
+        <div class="fields">
+          <label>{{t('FKind')}}
+            <select data-cy="kind" [(ngModel)]="draft.kind" (ngModelChange)="changed(true)">
+              @for (kind of kinds; track kind) { <option [value]="kind">{{t('F'+kind)}}</option> }
+            </select>
+          </label>
+          <label>{{t('FCase')}}
+            <select [(ngModel)]="draft.caseId" (ngModelChange)="changed(true)">
+              <option [ngValue]="null">{{t('FNone')}}</option>
+              @for (c of v.cases; track c.id) { <option [ngValue]="c.id">{{caseText(c)}}</option> }
+            </select>
+          </label>
+          <label>{{t('FKey')}}<input data-cy="key" dir="ltr" maxlength="80" [(ngModel)]="draft.remedyKey" (ngModelChange)="changed()" /></label>
+          <label>{{t('FPolicy')}}<input data-cy="policy" maxlength="100" [(ngModel)]="draft.policyReference" (ngModelChange)="changed()" /></label>
+        </div>
+        <label>{{t('FReason')}}<input data-cy="reason" maxlength="300" [(ngModel)]="draft.reason" (ngModelChange)="changed()" /></label>
+        @for (r of ranges; track $index) {
+          @let goods = r.source.orderItemId!==null;
+          @if (!goods || draft.kind!=='Freight') {
+            <article>
+              <strong>{{r.source.name ?? t('FFreight')}} · {{r.source.budget.rateBps/100}}% · <bdi>{{r.remaining/100 | money:'eur'}}</bdi></strong>
+              @if (goods) { <small>#{{r.source.orderItemId}} · {{t('FUnits')}} <bdi>{{r.first}}–{{r.last}}</bdi></small> }
+              @if (goods && linked) {
+                <label>{{t('FCaseLine')}}
+                  <select [(ngModel)]="r.caseItemId" (ngModelChange)="changed()">
+                    <option [ngValue]="null">—</option>
+                    @for (l of caseLines(r.source);track l.id) {
+                      <option [ngValue]="l.id">{{l.eligible}} · {{l.id.slice(0,8)}} · {{l.shipmentId ?? t('FCancellation')}}</option>
+                    }
+                  </select>
+                </label>
+              }
+              <div class="actions">
+                @if (goods) {
+                  <label>{{t('FFirst')}}<input type="number" [min]="r.first" [max]="r.last" [(ngModel)]="r.start" (ngModelChange)="changed()" /></label>
+                }
+                @if (goods && draft.kind!=='Concession') {
+                  <label>{{t('FQty')}}<input type="number" min="1" [max]="r.last-r.start+1" [(ngModel)]="r.count" (ngModelChange)="changed()" /></label>
+                } @else {
+                  <label>{{t('FCents')}}<input data-cy="amount" type="number" min="1" step="1" [max]="r.remaining" [(ngModel)]="r.amount" (ngModelChange)="changed()" /></label>
+                }
+                <button mat-stroked-button data-cy="select" [disabled]="goods && linked && !r.caseItemId" (click)="add(r)">{{t('FAdd')}}</button>
+              </div>
+              @if (!goods) { <small>{{t('FEntire')}}</small> }
+            </article>
+          }
+        }
+        <ol>
+          @for (r of draft.selections;track $index) {
+            <li><bdi>{{describe(r)}}</bdi> @if (r.amountMinor) { · <bdi>{{r.amountMinor/100 | money:'eur'}}</bdi> }
+              <button mat-button (click)="draft.selections.splice($index,1);changed()">{{t('FRemove')}}</button></li>
+          }
+        </ol>
+        <button mat-stroked-button data-cy="preview" (click)="requestPreview()"
+          [disabled]="!draft.selections.length || !draft.remedyKey || !draft.policyReference.trim() || !draft.reason.trim() || (linked && !draft.caseId)">{{t('FPreview')}}</button>
+        @if (preview(); as p) {
+          <article data-cy="result">
+            <h3>{{t('FReady')}}</h3>
+            <ng-container *ngTemplateOutlet="slices; context:{$implicit:p.items}" />
+            <strong>{{t('FGross')}} <bdi>{{p.totalMinor/100 | money:'eur'}}</bdi></strong>
+            @if (p.previewHash && !v.block && v.reservationsEnabled) {
+              <label><input type="checkbox" data-cy="confirm" [(ngModel)]="confirmed" /> {{t('FConfirm')}}</label>
+              <button mat-flat-button data-cy="authorize" [disabled]="!confirmed" (click)="authorize()">{{t('FAuthorize')}}</button>
+            } @else if (v.block) { <p class="attention">{{t('F'+v.block)}}</p> }
+          </article>
+        }
+      }
+    }
+  } @else {
+    <div class="actions">
+      <label>{{t('ROrder')}}<input type="number" min="1" [(ngModel)]="order" /></label>
+      <button mat-flat-button [disabled]="!order" (click)="review(order)">{{t('FOpen')}}</button>
+    </div>
+    @for (row of rows(); track row.orderId) {
+      <article>
+        <strong>{{t('ROrder')}} #{{row.orderId}} · {{t('FHeld')}} <bdi>{{row.heldMinor/100 | money:'eur'}}</bdi></strong>
+        @if (row.needsReview) { <p class="attention">{{t('FReview')}}</p> }
+        @if (row.repayBy) { <p>{{t('RRepayBy')}} <bdi>{{row.repayBy}}</bdi></p> }
+        <button mat-stroked-button (click)="review(row.orderId)">{{t('FOpen')}}</button>
+      </article>
+    } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
+    <div class="actions">
+      @if (page) { <button mat-button (click)="queue(page-1)">{{t('FPrevious')}}</button> }
+      @if (rows().length===40) { <button mat-button (click)="queue(page+1)">{{t('FNext')}}</button> }
+    </div>
+  }
+</fieldset>
+<ng-template #slices let-items>
+  <ol>
+    @for (item of items;track $index) {
+      <li><strong><bdi>{{describe(item.selection)}}</bdi></strong>
+        <p>{{t('FGross')}} <bdi>{{item.grossMinor/100 | money:'eur'}}</bdi> · {{t('FNet')}} <bdi>{{item.netMinor/100 | money:'eur'}}</bdi> ·
+          {{t('FTax')}} {{item.rateBps/100}}% <bdi>{{item.taxMinor/100 | money:'eur'}}</bdi></p>
+        <small>{{t('FProduct')}} <bdi>{{item.productDiscountMinor/100 | money:'eur'}}</bdi> ·
+          {{t('FOrder')}} <bdi>{{item.orderDiscountMinor/100 | money:'eur'}}</bdi></small>
+      </li>
+    }
+  </ol>
+</ng-template>
