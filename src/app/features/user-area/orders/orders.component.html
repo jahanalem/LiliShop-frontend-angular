@@ -1,4 +1,7 @@
 <mat-card class="orders-container">
+  @if (loading()) { <p role="status">{{t('Loading')}}</p> }
+  @else if (failed()) { <p role="alert">{{t('FlowUnavailable')}}</p> }
+  @else if (!orders().length) { <p role="status">{{t('NoMatches')}}</p> }
   <mat-table [dataSource]="orders()">
     <!-- Order ID Column -->
     <ng-container matColumnDef="orderId">
@@ -15,14 +18,18 @@
     <!-- Total Column -->
     <ng-container matColumnDef="total">
       <mat-header-cell *matHeaderCellDef> {{ TranslationKeys.Orders.Total | translate }} </mat-header-cell>
-      <mat-cell *matCellDef="let order"> {{order.total | money:order.currency}} </mat-cell>
+      <mat-cell *matCellDef="let order"> <bdi>{{order.total | money:order.currency}}</bdi> </mat-cell>
     </ng-container>
 
     <!-- Status Column -->
     <ng-container matColumnDef="status">
       <mat-header-cell *matHeaderCellDef> {{ TranslationKeys.Orders.Status | translate }} </mat-header-cell>
       <mat-cell *matCellDef="let order">
-        <mat-chip color="primary" selected>{{order.status}}</mat-chip>
+        <div><mat-chip color="primary" selected>{{order.status}}</mat-chip>
+          @if (order.hasAfterSaleActivity) {
+            <p>{{t(order.hasCashReservation ? 'RefundReserved':'FlowProgress')}}</p>
+          }
+        </div>
       </mat-cell>
     </ng-container>
 
@@ -35,7 +42,7 @@
     <ng-container matColumnDef="action">
       <mat-header-cell *matHeaderCellDef> {{ TranslationKeys.Orders.Action | translate }} </mat-header-cell>
       <mat-cell *matCellDef="let order">
-        <button mat-raised-button color="primary" routerLink="/orders/{{order.id}}">{{ TranslationKeys.Orders.View | translate }}</button>
+        <button mat-raised-button color="primary" routerLink="/orders/{{order.id}}" [attr.aria-label]="t('Order')+' '+order.id">{{ TranslationKeys.Orders.View | translate }}</button>
       </mat-cell>
     </ng-container>
 

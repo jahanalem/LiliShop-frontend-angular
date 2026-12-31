@@ -1,0 +1,89 @@
+<section class="workflow" aria-labelledby="progress-heading" [attr.aria-busy]="busy()">
+  <header>
+    <h2 id="progress-heading">{{t('FlowProgress')}}</h2>
+    <button type="button" mat-button [disabled]="busy()" (click)="load()">{{t('Refresh')}}</button>
+  </header>
+  @if (busy()) { <p role="status">{{t('Loading')}}</p> }
+  @if (error()) { <p role="alert">{{t('FlowUnavailable')}}</p> }
+  @if (view(); as v) {
+    <p class="stamp">{{t('FlowUpdated')}} <bdi>{{v.asOf | date:'medium'}}</bdi></p>
+    <div class="milestones">
+      <span>{{t('FlowPlaced')}} <bdi>{{v.orderedAt | date:'mediumDate'}}</bdi></span>
+      @if (v.paidAt) { <span>{{t('FlowPaid')}} <bdi>{{v.paidAt | date:'mediumDate'}}</bdi></span> }
+      @if (v.invoicedAt) { <span>{{t('FlowInvoiced')}} <bdi>{{v.invoicedAt | date:'mediumDate'}}</bdi></span> }
+    </div>
+    @if (v.refundReview) { <p class="notice">{{t('FlowInvestigation')}}</p> }
+    @if (v.reserved) { <p class="notice">{{t('FlowHeld')}}</p> }
+    @if (v.documentReview) { <p class="notice">{{t('FlowAccounting')}}</p> }
+    <nav [attr.aria-label]="t('FlowNext')">
+      @if (staff) {
+        <a mat-stroked-button routerLink="/admin/operations/workflow" [queryParams]="{order:orderId}" queryParamsHandling="merge">{{t('FlowWork')}}</a>
+        <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order:orderId}" queryParamsHandling="merge">{{t('FTitle')}}</a>
+        <a mat-button routerLink="/admin/operations/refunds" [queryParams]="{order:orderId}" queryParamsHandling="merge">{{t('RefundTitle')}}</a>
+        <a mat-button routerLink="/admin/operations/corrections" [queryParams]="{order:orderId}" queryParamsHandling="merge">{{t('DTitle')}}</a>
+        <button mat-button (click)="focus('order-parcels')">{{t('dispatch')}}</button>
+      } @else {
+        @if (v.canCancel) { <button mat-stroked-button (click)="focus('order-stop')">{{t('FlowCancel')}}</button> }
+        <button mat-button (click)="focus('order-returns')">{{t('FlowRequests')}}</button>
+        <button mat-button (click)="focus('order-documents')">{{t('FlowDocuments')}}</button>
+      }
+    </nav>
+    @for (item of v.lines; track item.line.orderItemId) {
+      <article>
+        <h3><bdi>{{item.line.name}}</bdi></h3>
+        <dl class="quantities">
+          <div><dt>{{t('CaseBought')}}</dt><dd>{{item.line.purchased}}</dd></div>
+          <div><dt>{{t('CaseDispatched')}}</dt><dd>{{item.line.dispatched}}</dd></div>
+          <div><dt>{{t('FlowDelivered')}}</dt><dd>{{item.delivered ?? t('FlowUnknown')}}</dd></div>
+          <div><dt>{{t('CaseCancelled')}}</dt><dd>{{item.line.cancelled}}</dd></div>
+          @if (v.canCancel) { <div><dt>{{t('FlowCancel')}} · {{t('CaseLimit')}}</dt><dd>{{item.line.available}}</dd></div> }
+          @if (item.line.pending) { <div><dt>{{t('CaseHeld')}}</dt><dd>{{item.line.pending}}</dd></div> }
+          <div><dt>{{t('FlowRequested')}}</dt><dd>{{item.requested}}</dd></div>
+          <div><dt>{{t('WReceived')}}</dt><dd>{{item.received}}</dd></div>
+          <div><dt>{{t('RInspected')}}</dt><dd>{{item.inspected}}</dd></div>
+          <div><dt>{{t('FlowAvailable')}}</dt><dd>{{item.availableToRequest ?? t('Unavailable')}}</dd></div>
+        </dl>
+      </article>
+    }
+    @if (staff) {
+      @for (c of v.cases; track c.id) {
+        <article class="row">
+          <a mat-stroked-button [routerLink]="['/admin/operations',c.isReturn?'returns':'cases']"
+             [queryParams]="{case:c.id,order:orderId}" queryParamsHandling="merge">{{t(c.isReturn?'R'+c.kind:'CaseQueue')}} · <bdi>{{c.id}}</bdi></a>
+          <span>{{t((c.isReturn?'R':'Case')+c.state)}}</span>
+          @if (c.needsRemedyReview) {
+            <a mat-button routerLink="/admin/operations/finance" [queryParams]="{case:c.id,order:orderId}" queryParamsHandling="merge">{{t('FlowRemedies')}}</a>
+          }
+          @if (c.warehouseAvailable) {
+            <a mat-button routerLink="/admin/operations/warehouse" [queryParams]="{case:c.id,order:orderId}" queryParamsHandling="merge">{{t('WWarehouse')}}</a>
+          }
+        </article>
+      }
+    }
+    @if (v.credits.length) {
+      <h3>{{t('FlowApproved')}}</h3>
+      <p>{{t('FlowSeparate')}}</p>
+      @for (a of v.credits; track a.id) {
+        <div class="row">
+          <bdi>{{a.approvedAt | date:'mediumDate'}}</bdi>
+          <strong><bdi>{{a.grossMinor/100 | money:a.currency}}</bdi></strong>
+          <span>{{t('FlowCash'+a.cash)}}</span>
+          <span>{{t(a.document==='Issued'?'FlowIssued':a.document==='NotRequired'?'FlowNoDocument':'FlowAccounting')}}</span>
+        </div>
+      }
+    }
+    @if (v.moreCases || v.moreCredits) { <p>{{t('FlowRecent')}}</p> }
+    @if (v.history.length || older()) {
+      <h3>{{t('FlowTimeline')}}</h3>
+      <ol>
+        @for (entry of v.history; track entry.id) {
+          <li><bdi>{{entry.at | date:'medium'}}</bdi> · {{t('FlowEvent'+entry.action)}}
+            @if (staff && entry.caseId) { · <bdi>{{entry.caseId}}</bdi> }
+          </li>
+        }
+      </ol>
+      @if (older()) { <button mat-button (click)="history(true)">{{t('FlowNewer')}}</button> }
+      @if (v.moreHistory) { <button mat-button (click)="history(false)">{{t('FlowOlder')}}</button> }
+    }
+  }
+</section>

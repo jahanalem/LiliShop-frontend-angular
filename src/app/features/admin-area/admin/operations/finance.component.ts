@@ -43,9 +43,10 @@ export class FinanceComponent extends OperationsDisplay implements OnInit {
   private previewed = '';
 
   ngOnInit() {
+    this.page = Number(this.route.snapshot.queryParamMap.get('page')) || 0;
     const id = Number(this.route.snapshot.queryParamMap.get('order'));
     if (Number.isSafeInteger(id) && id > 0) this.review(id);
-    else this.queue();
+    else this.queue(this.page);
   }
 
   private empty():Remedy {
@@ -88,6 +89,14 @@ export class FinanceComponent extends OperationsDisplay implements OnInit {
     const submitted = JSON.stringify(remedy);
     this.api.preview(order,remedy).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: result => {
+        if (result.view.orderId !== order) { this.view.set(null); this.failed(); return; }
+        const scope = this.route.snapshot.queryParamMap.get('case');
+        if (scope && !remedy) {
+          const linked = result.view.cases.find(c=>c.id===scope);
+          if (!linked) { this.view.set(null); this.failed(409); return; }
+          this.draft.caseId = linked.id;
+          this.draft.kind = this.cancellation(linked) ? 'Cancellation' : 'Return';
+        }
         this.view.set(result.view);
         this.busy.set(false);
         this.ranges = result.view.sources.flatMap(source => source.budget.available.map(r => ({
@@ -107,8 +116,9 @@ export class FinanceComponent extends OperationsDisplay implements OnInit {
     this.changed();
     this.error.set(status === 409 || status === 422 || status === 400 ? 'FChanged' : 'FFailure');
   }
+  cancellation(c:FinanceCase) { return ['Cancellation','Checkout'].includes(c.kind); }
   caseText(c:FinanceCase) {
-    const prefix = ['Cancellation','Checkout'].includes(c.kind) ? 'F' : 'R';
+    const prefix = this.cancellation(c) ? 'F' : 'R';
     return this.t(prefix+c.kind)+' · '+this.t(prefix+c.state)+' · '+c.id.slice(0,8);
   }
   get linked() { return this.draft.kind==='Return' || this.draft.kind==='Cancellation' ||

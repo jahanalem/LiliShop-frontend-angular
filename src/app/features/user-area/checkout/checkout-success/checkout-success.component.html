@@ -10,8 +10,17 @@
       </div>
     }
     @if (processingError()) { <p role="status">{{ t('ProcessingUnavailable') }}</p> }
+    @if (checkout()?.canRequestCancellation) {
+      <button mat-stroked-button [disabled]="cancelling()" (click)="confirmation.showModal()">{{label('FlowCancelCheckout')}}</button>
+      <dialog #confirmation aria-labelledby="cancel-intent">
+        <h3 id="cancel-intent">{{label('FlowCancelCheckout')}}</h3>
+        <p>{{label('FlowConfirmCheckout')}}</p>
+        <button mat-button autofocus (click)="confirmation.close()">{{label('FlowKeep')}}</button>
+        <button mat-flat-button (click)="cancel(confirmation)">{{label('CaseSubmit')}}</button>
+      </dialog>
+    }
     <div class="confirmation-buttons">
-      <button mat-stroked-button (click)="refresh()">{{ t('Refresh') }}</button>
+      <button mat-stroked-button [disabled]="cancelling()" (click)="refresh()">{{ t('Refresh') }}</button>
       @if (checkout()?.orderId; as orderId) {
         <a mat-raised-button color="primary" [routerLink]="['/orders',orderId]">{{ t('ViewOrder') }}</a>
       } @else {

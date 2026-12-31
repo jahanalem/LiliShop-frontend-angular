@@ -1,9 +1,13 @@
 <app-ops-nav />
 <h1>{{t('Queue')}}</h1>
 @if (selected(); as c) {
-  <button mat-button [disabled]="busy() || error()==='Uncertain'" (click)="load()">{{t('Back')}}</button>
+  <button mat-button [disabled]="busy() || error()==='Uncertain'" routerLink="." [queryParams]="{kind,state,urgent}">{{t('Back')}}</button>
+  @if (c.orderId) {
+    <a mat-button [routerLink]="['/admin/operations/orders',c.orderId]">{{t('Order')}} #{{c.orderId}}</a>
+    <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order:c.orderId,case:c.id}" queryParamsHandling="merge">{{t('Settlement')}}</a>
+  }
   @if (c.items.length && c.state!=='NoReturn' && c.state!=='Released' && c.state!=='Declined') {
-    <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:c.id}">{{t('WarehouseLink')}}</a>
+    <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:c.id,order:c.orderId}" queryParamsHandling="merge">{{t('WarehouseLink')}}</a>
   }
   <app-return-detail [detail]="c" [staff]="true" [balances]="balances" (saved)="open(c.id)" />
   <section class="panel">
@@ -74,7 +78,7 @@
         @if (row.repayBy) { <p>{{t('RepayBy')}} {{row.repayBy}}</p> }
         @if (row.urgent) { <p class="attention">{{t('Urgent')}}</p> }
         @if (row.mailReview) { <p class="attention">{{t('MailReview')}}</p> }
-        <button mat-button data-cy="case" (click)="open(row.id)"><bdi>{{row.reference}}</bdi></button>
+        <button mat-button data-cy="case" routerLink="." [queryParams]="{case:row.id,order:row.orderId,kind,state,urgent}" queryParamsHandling="merge"><bdi>{{row.reference}}</bdi></button>
       </article>
     } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
     @if (more()) { <button mat-button (click)="load(rows().at(-1)?.cursor)">{{t('More')}}</button> }

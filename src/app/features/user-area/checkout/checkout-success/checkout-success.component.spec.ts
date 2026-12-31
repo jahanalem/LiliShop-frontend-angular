@@ -1,3 +1,4 @@
+import { AccountService } from 'src/app/core/services/account.service';
 import { FulfillmentService } from 'src/app/core/services/fulfillment.service';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { TestBed } from '@angular/core/testing';
@@ -9,12 +10,28 @@ describe('CheckoutSuccessComponent server truth',()=>{
   function render(state:string,id:string|null='saved',failed=false,progressStatus=vi.fn(()=>of<any>({processing:'Pending',email:'Pending',completedLines:0,totalLines:1}))) {
     const status=vi.fn().mockReturnValue(failed ? throwError(()=>new Error('offline')) : of({id:'saved',state,orderId:42}));
     TestBed.configureTestingModule({providers:[provideRouter([]),
+      {provide:AccountService,useValue:{currentUser$:of({id:1})}},
       {provide:TranslationService,useValue:{translate:(key:string)=>key}},
       {provide:FulfillmentService,useValue:{status:progressStatus}},
       {provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:convertToParamMap(id?{checkout:id}:{})}}},
       {provide:CheckoutService,useValue:{status}}]});
     const fixture=TestBed.createComponent(CheckoutSuccessComponent);fixture.detectChanges();return {fixture,status,progressStatus};
   }
+  it('requires server permission and a matching current checkout for cancellation',()=>{
+    const {fixture}=render('Pending');
+    const view=fixture.componentInstance;
+    const service=TestBed.inject(CheckoutService);
+    const cancel=vi.fn().mockReturnValue(of(null));
+    service.cancelOrderCheckout=cancel;
+    const dialog={close:vi.fn()} as unknown as HTMLDialogElement;
+    view.cancel(dialog);
+    view.checkout.set({...view.checkout()!,id:'wrong',canRequestCancellation:true});
+    view.cancel(dialog);
+    expect(cancel).not.toHaveBeenCalled();
+    view.checkout.set({...view.checkout()!,id:'saved'});
+    view.cancel(dialog);
+    expect(cancel).toHaveBeenCalledWith('saved');
+  });
   it('renders received only after server verification',()=>{const {fixture,status}=render('PaymentVerified');expect(status).toHaveBeenCalledWith('saved');expect(fixture.nativeElement.textContent).toContain('Payment received');});
   it('does not claim payment from a success route',()=>{const {fixture}=render('Ready');expect(fixture.nativeElement.textContent).toContain('has not been verified');expect(fixture.nativeElement.textContent).not.toContain('Payment received');});
   it('renders review and suppresses success',()=>{const {fixture}=render('ReviewRequired');expect(fixture.nativeElement.textContent).toContain('needs review');});

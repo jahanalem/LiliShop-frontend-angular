@@ -40,7 +40,8 @@ export class RefundsComponent extends OperationsDisplay implements OnInit {
   }
 
   ngOnInit() {
-    this.open(Number(this.route.snapshot.queryParamMap.get('order')));
+    this.page = Number(this.route.snapshot.queryParamMap.get('page')) || 0;
+    this.open(Number(this.route.snapshot.queryParamMap.get('order')),this.page);
   }
   open(order:number|null,page = this.page,afterSave=false) {
     if (this.busy()) return;

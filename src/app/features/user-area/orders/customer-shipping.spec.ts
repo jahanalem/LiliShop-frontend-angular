@@ -5,7 +5,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { BreadcrumbService } from 'xng-breadcrumb';
-import { of } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { AccountService } from 'src/app/core/services/account.service';
 import { AuthorizationService } from 'src/app/core/services/authorization.service';
@@ -24,12 +24,14 @@ describe('Customer shipping', () => {
     items: [{ productName: 'Coat', variantDescription: 'Brown', sku: 'M-BR', quantity: 1 }],
   };
   let http: HttpTestingController;
+  let identity:BehaviorSubject<{id:number}|null>;
   function configure(authenticated = true) {
+    identity=new BehaviorSubject<{id:number}|null>(authenticated ? {id:1}:null);
     const route = USER_LAYOUT_ROUTES[0].children!.find(r => r.path === 'orders')!;
     TestBed.configureTestingModule({ providers: [
       provideHttpClient(), provideHttpClientTesting(),
       provideRouter([route, { path: 'account/login', component: LoginPage }, { path: '', component: LoginPage }]),
-      { provide: AccountService, useValue: { currentUser$: of(authenticated ? { id: 1 } : null) } },
+      { provide: AccountService, useValue: { currentUser$: identity } },
       { provide: AuthorizationService, useValue: {} },
       { provide: BreadcrumbService, useValue: { set: vi.fn() } },
       { provide: TranslationService, useValue: { translate: (key: string) => key } },
@@ -115,6 +117,31 @@ describe('Customer shipping', () => {
     h.detectChanges();
     expect(h.routeNativeElement?.textContent).toContain('Orders.OrderUnavailable');
     expect(h.routeNativeElement?.textContent).not.toContain('00123');
+  });
+
+  it('drops a mismatched child invoice and clears the order when identity changes',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/orders/12');
+    read('/12').flush({...order,shippingStatus:'FullyDispatched',parcels:[parcel]});
+    read('/12/invoice').flush({orderId:13,invoiceNumber:'WRONG-INVOICE'});
+    h.detectChanges();
+    expect(h.routeNativeElement?.textContent).toContain('00123');
+    expect(h.routeNativeElement?.textContent).not.toContain('WRONG-INVOICE');
+    identity.next({id:2});
+    h.detectChanges();
+    expect(h.routeNativeElement?.textContent).not.toContain('00123');
+    expect(h.routeNativeElement?.textContent).toContain('Orders.OrderUnavailable');
+  });
+
+  it('cancels a pending customer invoice on logout',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/orders/12');
+    read('/12').flush(order);
+    const pending=read('/12/invoice');
+    identity.next(null);
+    expect(pending.cancelled).toBe(true);
+    h.detectChanges();
+    expect(h.routeNativeElement?.textContent).toContain('Orders.OrderUnavailable');
   });
 
   it('handles a historical response without shipping fields or an invoice', async () => {

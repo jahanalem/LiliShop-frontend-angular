@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, Input, OnChanges, OnDestroy, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, Input, OnChanges, OnDestroy, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -19,6 +19,7 @@ import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, Ope
 })
 export class OrderParcelsComponent extends OperationsDisplay implements OnChanges, OnDestroy {
   @Input({ required: true }) orderId!: number;
+  readonly changed = output<void>();
   private readonly service = inject(OperationsService);
   private request?: Subscription;
   readonly plan = signal<ShipmentPlan | null>(null);
@@ -214,6 +215,7 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     }
     this.request = this.service.changeShipment(this.orderId, command).subscribe({
       next: result => {
+        this.changed.emit();
         this.busy.set(false);
         // Always reload the fence. A replayed begin receipt may refer to a now closed handover.
         this.load(command.kind === 'begin-handover' ? 'CustodyReload' :

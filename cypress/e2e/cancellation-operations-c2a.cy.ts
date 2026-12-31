@@ -50,7 +50,7 @@ describe('C2a cancellation operations', {scrollBehavior:'center'}, () => {
     const sent = visit('SuperAdmin');
     cy.get('app-case-queue').within(() => {
       cy.contains('button','Cancellation under review').click();
-      cy.contains('ProviderCancellationPaused').should('be.visible');
+      cy.contains('ProviderCancellationPaused').scrollIntoView().should('be.visible');
       cy.contains('button','Retry the same request').should('be.disabled');
       cy.get('mat-label').click();
       cy.get('input[required]').type('Recheck saved intent');
@@ -58,7 +58,7 @@ describe('C2a cancellation operations', {scrollBehavior:'center'}, () => {
       cy.get('[role=alert]').should('contain.text','No confirmation received');
       cy.get('input[required]').should('be.disabled');
       cy.contains('button','Retry the same request').click();
-      cy.contains('button','Cancellation pending').should('be.visible').then(() => expect(sent).to.have.length(2));
+      cy.contains('button','Cancellation pending').scrollIntoView().should('be.visible').then(() => expect(sent).to.have.length(2));
     });
   });
 

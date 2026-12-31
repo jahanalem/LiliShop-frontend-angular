@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Inj
 import { FormsModule } from '@angular/forms';
 import { AfterSaleOrderComponent } from 'src/app/shared/components/after-sale-order/after-sale-order.component';
 import { OrderParcelsComponent } from './order-parcels.component';
+import { OrderWorkflowComponent } from 'src/app/shared/components/workflow/order-workflow.component';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BehaviorSubject, catchError, combineLatest, map, Observable, of, switchMap, tap } from 'rxjs';
@@ -16,8 +17,9 @@ import { CheckoutDetail, InboxDetail, MailRow, OrderDetail, WorkDetail } from 's
 import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, OperationsLinesComponent, OperationsNavComponent, OperationsTextPipe } from './operations-ui';
 
 type Payload = CheckoutDetail|InboxDetail|WorkDetail|OrderDetail|MailRow;
-@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[AfterSaleOrderComponent,FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OrderParcelsComponent,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
+@Component({selector:'app-operations-detail',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[OrderWorkflowComponent,AfterSaleOrderComponent,FormsModule,RouterLink,MatButtonModule,MatIconModule,MatFormFieldModule,MatInputModule,MatProgressSpinnerModule,OrderParcelsComponent,OperationsBadgeComponent,OperationsIdComponent,OperationsLinesComponent,OperationsNavComponent,OperationsTextPipe],templateUrl:'./operations-detail.component.html',styleUrls:['./operations.scss']})
 export class OperationsDetailComponent extends OperationsDisplay implements OnInit {
+  readonly progressRevision = signal(0);
   readonly caseOrder = signal<number | null>(null);
   @Input() kind = 'checkouts';
   private service=inject(OperationsService);private actions=inject(FulfillmentService);private route=inject(ActivatedRoute);private destroy=inject(DestroyRef);
@@ -37,9 +39,14 @@ export class OperationsDetailComponent extends OperationsDisplay implements OnIn
     for(const key of ['page','pageSize','search','state','mailState','timing','verification','mode','scope','sort','direction'])if(p.has(key))this.backQuery[key]=p.get(key)!;
     if (from === 'dispatch' && p.has('after')) this.backQuery['after'] = p.get('after')!;
     combineLatest([this.route.paramMap,this.reload$]).pipe(map(([params])=>params.get('id')??''),
-      tap(id=>{this.id=id;this.loading.set(true);this.error.set('');this.checkout.set(null);this.receipt.set(null);this.work.set(null);this.order.set(null);this.mail.set(null);this.links.set([]);}),
+      tap(id=>{if(id!==this.id){this.caseOrder.set(null);this.reason='';this.actionError.set('');}
+        this.id=id;this.loading.set(true);this.error.set('');this.checkout.set(null);this.receipt.set(null);this.work.set(null);this.order.set(null);this.mail.set(null);this.links.set([]);}),
       switchMap(id=>this.read(id).pipe(map(value=>({value,error:''})),catchError(e=>of({value:null,error:this.failure(e.status)})))),takeUntilDestroyed(this.destroy)
-    ).subscribe(({value,error})=>{this.loading.set(false);this.error.set(error);if(!value)return;this.loadedAt.set(new Date().toISOString());
+    ).subscribe(({value,error})=>{this.loading.set(false);this.error.set(error);if(!value)return;
+      if (this.kind==='orders' && (value as OrderDetail).id!==Number(this.id)) {
+        this.error.set('MissingRecord'); return;
+      }
+      this.loadedAt.set(new Date().toISOString());
       if(this.kind==='checkouts')this.checkout.set(value as CheckoutDetail);else if(this.kind==='inbox')this.receipt.set(value as InboxDetail);else if(this.kind==='processing')this.work.set(value as WorkDetail);else if(this.kind==='orders')this.order.set(value as OrderDetail);else this.mail.set(value as MailRow);
       this.buildLinks();
       if (this.kind === 'orders' && this.route.snapshot.fragment === 'order-parcels') {

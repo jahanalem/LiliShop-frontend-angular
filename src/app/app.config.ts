@@ -5,6 +5,7 @@ import { provideAnimations } from '@angular/platform-browser/animations';
 import { provideCloudinaryLoader } from '@angular/common';
 
 import { routes } from './app.routes';
+import { workflowReplayInterceptor } from './core/interceptors/workflow-replay.interceptor';
 import { jwtInterceptor } from './core/interceptors/jwt.interceptor';
 import { loadingInterceptor } from './core/interceptors/loading.interceptor';
 import { errorInterceptor } from './core/interceptors/error.interceptor';
@@ -27,7 +28,7 @@ export const appConfig: ApplicationConfig = {
     // 'top' also restores position correctly on browser back/forward.
     provideRouter(routes, withInMemoryScrolling({ scrollPositionRestoration: 'top', anchorScrolling: 'enabled' })),
     provideAnimations(),
-    provideHttpClient(withXhr(), withInterceptors([languageInterceptor, jwtInterceptor, loadingInterceptor, errorInterceptor])),
+    provideHttpClient(withXhr(), withInterceptors([languageInterceptor, jwtInterceptor, workflowReplayInterceptor, loadingInterceptor, errorInterceptor])),
     provideCloudinaryLoader('https://res.cloudinary.com/rouhi'),
     // Fetch the active languages and translations once at startup (non-blocking; the
     // translation dictionary applies its localStorage snapshot synchronously).

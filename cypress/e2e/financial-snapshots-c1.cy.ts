@@ -39,7 +39,7 @@ describe('C1 customer order evidence', () => {
             financial,
           } });
         case 'orders/7001/invoice':
-          return request.reply({ body: { invoiceNumber: 'C1-7001', issueDate: '2026-12-02', financial } });
+          return request.reply({ body: { orderId: 7001, invoiceNumber: 'C1-7001', issueDate: '2026-12-02', financial } });
         default:
           return request.reply({ body: [] });
       }

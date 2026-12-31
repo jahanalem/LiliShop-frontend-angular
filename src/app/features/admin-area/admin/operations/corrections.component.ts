@@ -40,7 +40,8 @@ export class CorrectionsComponent extends OperationsDisplay implements OnInit {
   verified = false;
 
   ngOnInit() {
-    this.open(Number(this.route.snapshot.queryParamMap.get('order')));
+    this.page = Number(this.route.snapshot.queryParamMap.get('page')) || 0;
+    this.open(Number(this.route.snapshot.queryParamMap.get('order')),this.page);
   }
   open(id:number|null = 0,page=0) {
     if (this.busy()) return;

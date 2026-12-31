@@ -1,3 +1,10 @@
+import { AccountService } from 'src/app/core/services/account.service';
+import { identityChanged } from 'src/app/core/services/workflow.service';
+import { operationsText } from 'src/app/core/i18n/operations-text';
+import { TranslationService } from 'src/app/core/i18n/translation.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DestroyRef } from '@angular/core';
+import { takeUntil } from 'rxjs';
 import { MoneyPipe } from 'src/app/shared/pipes/money.pipe';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTableModule } from '@angular/material/table';
@@ -33,16 +40,26 @@ export class OrdersComponent implements OnInit {
     return TranslationKeys.Orders[status ?? 'HistoryUnavailable'];
   }
 
+  readonly loading = signal(true);
+  readonly failed = signal(false);
+  private readonly destroy = inject(DestroyRef);
+  private readonly messages = inject(TranslationService);
+  private readonly changed = identityChanged(inject(AccountService));
+
+  t(key:string) { return operationsText(this.messages,key); }
   ngOnInit(): void {
+    this.changed.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => {
+      this.orders.set([]); this.failed.set(true); this.loading.set(false);
+    });
     this.getOrders();
   }
 
   getOrders() {
-    return this.orderService.getOrdersForUser().subscribe({
+    return this.orderService.getOrdersForUser().pipe(takeUntil(this.changed),takeUntilDestroyed(this.destroy)).subscribe({
       next: (orders: IOrder[]) => {
-        this.orders.set(orders);
+        this.orders.set(orders); this.loading.set(false);
       },
-      error: error => { console.error(error); }
+      error: () => { this.failed.set(true); this.loading.set(false); }
     });
   }
 }

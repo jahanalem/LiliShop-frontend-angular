@@ -4,11 +4,12 @@
 @if (saved()) { <p role="status">{{t('DSaved')}}</p> }
 @if (error()) { <p role="alert" class="attention">{{t(error())}}</p> }
 @if (busy()) { <p role="status">{{t('Loading')}}</p> }
+@if (retry && !busy()) { <p class="attention">{{t('FlowLeave')}}</p> }
 @if (retry) { <button mat-flat-button [disabled]="busy()" (click)="send(retry)">{{t('FRetry')}}</button> }
 <fieldset [disabled]="busy()">
   @if (order) {
     <div class="actions">
-      <button mat-button (click)="open(0,page)">{{t('RBack')}}</button>
+      <button mat-button routerLink="." [queryParams]="{page}">{{t('RBack')}}</button>
       <button mat-button (click)="open(order)">{{t('RRefresh')}}</button>
       <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order}">{{t('FTitle')}}</a>
     </div>
@@ -104,18 +105,18 @@
   } @else if (!order) {
     <div class="actions">
       <label>{{t('ROrder')}} <input type="number" min="1" [(ngModel)]="search" /></label>
-      <button mat-stroked-button [disabled]="!search" (click)="open(search)">{{t('FOpen')}}</button>
+      <button mat-stroked-button [disabled]="!search" routerLink="." [queryParams]="{order:search,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
     </div>
     @for (r of rows(); track $index) {
       <article>
         <strong>{{t('ROrder')}} #{{r.orderId}} · <bdi>{{r.remedy}}</bdi> · {{state(r.state)}}</strong>
         @if (r.pdfState && r.mailState) { <p>PDF · {{state(r.pdfState)}} · {{t('DMail')}} · {{state(r.mailState)}}</p> }
-        <button mat-button (click)="open(r.orderId)">{{t('FOpen')}}</button>
+        <button mat-button routerLink="." [queryParams]="{order:r.orderId,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
       </article>
     } @empty { @if (!busy()) { <p>{{t('NoMatches')}}</p> } }
     <div class="actions">
-      <button mat-button [disabled]="!page" (click)="open(0,page-1)">{{t('FPrevious')}}</button>
-      <button mat-button [disabled]="rows().length!==40" (click)="open(0,page+1)">{{t('FNext')}}</button>
+      <button mat-button [disabled]="!page" routerLink="." [queryParams]="{page:page-1}">{{t('FPrevious')}}</button>
+      <button mat-button [disabled]="rows().length!==40" routerLink="." [queryParams]="{page:page+1}">{{t('FNext')}}</button>
     </div>
   }
 </fieldset>

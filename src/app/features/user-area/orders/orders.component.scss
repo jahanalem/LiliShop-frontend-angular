@@ -31,4 +31,13 @@
       font-size: 0.8rem;
     }
   }
+  @media(max-width: 46rem) {
+    mat-table { min-width:0; }
+    mat-header-row { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+    mat-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding-block:.8rem; border-block-end:1px solid var(--ls-border); }
+    mat-cell { min-width:0; padding:.45rem; border:0; overflow-wrap:anywhere; }
+    .mat-column-orderId { font-weight:700; font-size:1.1rem; }
+    .mat-column-orderId::before { content:'#'; }
+    .mat-column-status { grid-column:1 / -1; }
+  }
 }

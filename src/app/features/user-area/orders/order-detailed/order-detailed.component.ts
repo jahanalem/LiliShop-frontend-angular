@@ -1,3 +1,9 @@
+import { AccountService } from 'src/app/core/services/account.service';
+import { identityChanged } from 'src/app/core/services/workflow.service';
+import { operationsText } from 'src/app/core/i18n/operations-text';
+import { OrderWorkflowComponent } from 'src/app/shared/components/workflow/order-workflow.component';
+import { DestroyRef } from '@angular/core';
+import { Subscription, takeUntil } from 'rxjs';
 import { OrderCorrectionsComponent } from 'src/app/shared/components/returns/order-corrections.component';
 import { OrderReturnsComponent } from 'src/app/shared/components/returns/order-returns.component';
 import { AfterSaleOrderComponent } from 'src/app/shared/components/after-sale-order/after-sale-order.component';
@@ -28,7 +34,7 @@ import { TranslationService } from 'src/app/core/i18n/translation.service';
     styleUrls: ['./order-detailed.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: true,
-  imports: [AfterSaleOrderComponent, OrderCorrectionsComponent, OrderReturnsComponent, TranslatePipe, RouterModule, OrderTotalsComponent, BasketSummaryComponent, MatCardModule, MatButtonModule, MatIconModule, DatePipe]
+  imports: [OrderWorkflowComponent, AfterSaleOrderComponent, OrderCorrectionsComponent, OrderReturnsComponent, TranslatePipe, RouterModule, OrderTotalsComponent, BasketSummaryComponent, MatCardModule, MatButtonModule, MatIconModule, DatePipe]
 })
 export class OrderDetailedComponent {
   protected readonly TranslationKeys = TranslationKeys;
@@ -43,12 +49,30 @@ export class OrderDetailedComponent {
   private breadcrumbService = inject(BreadcrumbService);
   private translationService = inject(TranslationService);
 
+  readonly progressRevision = signal(0);
+  readonly pdfFailed = signal(false);
+  readonly invoiceFailed = signal(false);
+  private readonly destroy = inject(DestroyRef);
+  private download?:Subscription;
+  t(key:string) { return operationsText(this.translationService,key); }
+
   constructor() {
+    const changed = identityChanged(inject(AccountService));
+    changed.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.download?.unsubscribe();
+      this.invoice.set(undefined);
+      this.order.set(undefined);
+      this.breadcrumbService.set('@OrderDetailed', '');
+      this.unavailable.set(true);
+    });
     // Route reuse must clear the previous buyer-visible details and cancel both outstanding reads.
     this.activatedRoute.paramMap.pipe(
       map(params => Number(params.get('id'))),
       distinctUntilChanged(),
       switchMap(id => {
+        this.download?.unsubscribe();
+        this.pdfFailed.set(false);
+        this.invoiceFailed.set(false);
         this.order.set(undefined);
         this.invoice.set(undefined);
         this.unavailable.set(false);
@@ -67,11 +91,13 @@ export class OrderDetailedComponent {
             this.order.set(order);
             this.breadcrumbService.set('@OrderDetailed',
               this.translationService.translate(TranslationKeys.Orders.DetailCrumb, [order.id, order.status]));
-            return this.invoiceService.getInvoiceForOrder(id).pipe(catchError(() => of(null)));
+            return this.invoiceService.getInvoiceForOrder(id).pipe(
+              map(invoice => invoice?.orderId === id ? invoice : null),
+              catchError(() => { this.invoiceFailed.set(true); return of(null); }));
           }),
         );
       }),
-      takeUntilDestroyed(),
+      takeUntil(changed), takeUntilDestroyed(),
     ).subscribe(invoice => this.invoice.set(invoice ?? undefined));
   }
 
@@ -81,9 +107,11 @@ export class OrderDetailedComponent {
     if (!inv || !order) {
       return;
     }
-    this.invoiceService.getInvoicePdfForOrder(order.id).subscribe({
+    this.pdfFailed.set(false);
+    this.download?.unsubscribe();
+    this.download = this.invoiceService.getInvoicePdfForOrder(order.id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (blob) => this.invoiceService.savePdf(blob, inv.invoiceNumber),
-      error: (err) => console.log(err)
+      error: () => this.pdfFailed.set(true)
     });
   }
 }

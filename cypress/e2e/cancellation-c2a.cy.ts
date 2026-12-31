@@ -35,7 +35,7 @@ describe('C2a order cancellation', {scrollBehavior:'center'}, () => {
             orderItems:[{productId:1, productName:'Book', quantity:2, price:10, lineGross:20, pictureUrl:'/favicon.ico'}],
           }});
         case 'orders/7001/invoice':
-          return request.reply({body:{invoiceNumber:'C1-7001', issueDate:'2026-12-02'}});
+          return request.reply({body:{orderId:7001, invoiceNumber:'C1-7001', issueDate:'2026-12-02'}});
         case 'orders/7001/after-sales':
           return request.reply({body:{
             orderRevision:accepted ? 10 : 9, canCancel:!accepted,

@@ -4,11 +4,12 @@
 @if (saved()) { <p role="status">{{t(saved())}}</p> }
 @if (error()) { <p class="attention" role="alert">{{t(error())}}</p> }
 @if (busy()) { <p role="status">{{t('Loading')}}</p> }
+@if (retry && !busy()) { <p class="attention">{{t('FlowLeave')}}</p> }
 @if (retry) { <button mat-flat-button [disabled]="busy()" (click)="resend()">{{t('FRetry')}}</button> }
 <fieldset [disabled]="busy()">
   @if (view(); as v) {
     <div class="actions">
-      <button mat-button (click)="queue()">{{t('RBack')}}</button>
+      <button mat-button routerLink="." [queryParams]="{page}">{{t('RBack')}}</button>
       <button mat-button (click)="review(v.orderId)">{{t('RRefresh')}}</button>
       <a mat-button routerLink="/admin/operations/refunds" [queryParams]="{order:v.orderId}">{{t('RefundTitle')}}</a>
       <a mat-button routerLink="/admin/operations/corrections" [queryParams]="{order:v.orderId}">{{t('DTitle')}}</a>
@@ -30,7 +31,8 @@
     }
     @for (c of v.cases; track c.id) {
       <section class="summary">
-        <strong>{{caseText(c)}}</strong>
+        <a [routerLink]="['/admin/operations', cancellation(c)?'cases':'returns']"
+           [queryParams]="{order:v.orderId,case:c.id}" queryParamsHandling="merge">{{caseText(c)}}</a>
         <small><bdi>{{c.id}}</bdi></small>
         <p>{{t('RRepayBy')}} <bdi>{{c.repayBy ?? t('NotRecorded')}}</bdi> · {{t('FReviewAt')}} {{time(c.reviewAt)}}</p>
         @for (e of c.evidence;track $index) { <span>{{t('R'+e.split('/')[0])}} · {{t('R'+e.split('/')[1])}} </span> }
@@ -156,19 +158,19 @@
   } @else {
     <div class="actions">
       <label>{{t('ROrder')}}<input type="number" min="1" [(ngModel)]="order" /></label>
-      <button mat-flat-button [disabled]="!order" (click)="review(order)">{{t('FOpen')}}</button>
+      <button mat-flat-button [disabled]="!order" routerLink="." [queryParams]="{order:order,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
     </div>
     @for (row of rows(); track row.orderId) {
       <article>
         <strong>{{t('ROrder')}} #{{row.orderId}} · {{t('FHeld')}} <bdi>{{row.heldMinor/100 | money:'eur'}}</bdi></strong>
         @if (row.needsReview) { <p class="attention">{{t('FReview')}}</p> }
         @if (row.repayBy) { <p>{{t('RRepayBy')}} <bdi>{{row.repayBy}}</bdi></p> }
-        <button mat-stroked-button (click)="review(row.orderId)">{{t('FOpen')}}</button>
+        <button mat-stroked-button routerLink="." [queryParams]="{order:row.orderId,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
       </article>
     } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
     <div class="actions">
-      @if (page) { <button mat-button (click)="queue(page-1)">{{t('FPrevious')}}</button> }
-      @if (rows().length===40) { <button mat-button (click)="queue(page+1)">{{t('FNext')}}</button> }
+      @if (page) { <button mat-button routerLink="." [queryParams]="{page:page-1}">{{t('FPrevious')}}</button> }
+      @if (rows().length===40) { <button mat-button routerLink="." [queryParams]="{page:page+1}">{{t('FNext')}}</button> }
     </div>
   }
 </fieldset>

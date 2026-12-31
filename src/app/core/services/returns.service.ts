@@ -55,8 +55,9 @@ export class ReturnsService {
     return this.http.get<CaseRow[]>(this.url + 'operations/returns',
       {...this.options,params:{ ...(kind ? {kind} : {}), ...(state ? {state} : {}), reviewOnly, ...(before ? {before} : {}) }});
   }
-  detail(id:string) {
-    return this.http.get<ReturnCase>(this.url + 'operations/returns/' + encodeURIComponent(id), this.options);
+  detail(id:string, order?:number) {
+    return this.http.get<ReturnCase>(this.url + 'operations/returns/' + encodeURIComponent(id),
+      {...this.options,params:order ? {order} : {}});
   }
   act(id:string, path:'evidence'|'decision'|'resolve', command:ReturnWrite, staff=true) {
     const base = (staff ? 'operations/' : '') + 'returns/' + (path==='resolve' ? 'messages/' : '');

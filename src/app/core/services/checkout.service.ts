@@ -309,6 +309,10 @@ export class CheckoutService {
       })
     );
   }
+  // A My Orders link may refer to a different attempt than this tab's current basket.
+  cancelOrderCheckout(id:string) {
+    return this.http.post<CheckoutView>(this.baseUrl+'checkout/'+encodeURIComponent(id)+'/cancel',{},this.checkoutOptions());
+  }
   cancelSavedCheckout(expectedId?: string): Observable<CheckoutView | null> {
     return from(this.storageKey()).pipe(switchMap(key => {
       const saved = this.read(key);

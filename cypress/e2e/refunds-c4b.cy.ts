@@ -38,7 +38,7 @@ describe('C4b refunds',{scrollBehavior:'center'},()=>{
           return req.reply({body:[{reference:'r1',state:'Confirmed',amountMinor:1999},
             {reference:'r2',state:'Uncertain',amountMinor:100}]});
         case 'account/currentuser':
-          return req.reply({body:{id:3,displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
+          return req.reply({body:{id:3,token:'synthetic-only',displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
         case 'authorization/policies/':
         case 'authorization/policies':
           return req.reply({body:{RequireSuperAdminRole:['SuperAdmin'], RequireAtLeastAdminPanelViewerRole:['SuperAdmin']}});
@@ -80,6 +80,16 @@ describe('C4b refunds',{scrollBehavior:'center'},()=>{
     cy.contains('button','Retry same request').click();
     cy.contains('Queued').should('exist');
     cy.get('[data-cy=Submit]').should('not.exist');
+  });
+  it('C6 recovers the identical command after a lost response and browser reload',()=>{
+    visit('en','submit');
+    review('Submit');
+    cy.get('[data-cy=save]').click();
+    cy.contains('button','Retry same request');
+    cy.reload();
+    review('Submit');
+    cy.get('[data-cy=save]').click();
+    cy.contains('Queued').should('exist');
   });
   it('invalidates action controls after a version conflict',()=>{
     visit('en','stale');

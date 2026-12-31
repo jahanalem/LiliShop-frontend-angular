@@ -1,6 +1,6 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { map, of, switchMap } from 'rxjs';
@@ -33,7 +33,15 @@ export class ReturnsQueueComponent extends CaseWriter implements OnInit {
   orderId?:number;
   messageId = '';
   counts:Record<string,number|null> = {};
-  ngOnInit() { this.load(); }
+  private readonly route = inject(ActivatedRoute);
+  ngOnInit() {
+    const q = this.route.snapshot.queryParamMap;
+    this.kind = q.get('kind') ?? '';
+    this.state = q.get('state') ?? '';
+    this.urgent = q.get('urgent') === 'true';
+    const id = q.get('case');
+    if (id) this.open(id); else this.load();
+  }
 
   load(before?:number) {
     if (this.busy()) return;
@@ -51,10 +59,14 @@ export class ReturnsQueueComponent extends CaseWriter implements OnInit {
     this.busy.set(true);
     this.selected.set(null);
     this.error.set('');
-    this.api.detail(id).pipe(switchMap(c => c.orderId
+    this.api.detail(id,Number(this.route.snapshot.queryParamMap.get('order')) || undefined).pipe(switchMap(c => c.orderId
       ? this.api.order(c.orderId,true).pipe(map(o=>({c, balances:o.balances}))) : of({c, balances:[]})),
       takeUntilDestroyed(this.destroy)).subscribe({
       next: ({c,balances}) => {
+        const order = this.route.snapshot.queryParamMap.get('order');
+        if (c.id !== id || order && c.orderId !== Number(order)) {
+          this.busy.set(false); this.error.set('Unavailable'); return;
+        }
         this.balances = balances;
         this.classification = c.route;
         this.orderId = c.orderId;

@@ -52,8 +52,9 @@ export class WarehouseService {
   exceptions(before?:number) {
     return this.http.get<Arrival[]>(this.url+'/exceptions', {...this.options,params:before ? {before}:{}});
   }
-  detail(id:string) {
-    return this.http.get<WarehouseDetail>(this.url+'/cases/'+encodeURIComponent(id),this.options);
+  detail(id:string, order?:number) {
+    return this.http.get<WarehouseDetail>(this.url+'/cases/'+encodeURIComponent(id),
+      {...this.options,params:order ? {order} : {}});
   }
   write(target:TaskTarget, request:WarehouseWrite) {
     const path = target.kind==='Retry' ? 'dispositions/'+encodeURIComponent(target.decision!.id)+'/retry'

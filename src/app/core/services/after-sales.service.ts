@@ -60,8 +60,9 @@ export class AfterSalesService {
   page(openOnly: boolean, before?: number) {
     return this.http.get<QueueItem[]>(this.queue, { ...this.options, params: { openOnly, ...(before ? { before } : {}) } });
   }
-  detail(id: string) {
-    return this.http.get<CaseDetail>(this.queue + '/' + encodeURIComponent(id), this.options);
+  detail(id:string, order?:number) {
+    return this.http.get<CaseDetail>(this.queue + '/' + encodeURIComponent(id),
+      {...this.options,params:order ? {order} : {}});
   }
   retry(id: string, cmd: RetryRequest) {
     return this.http.post(this.queue + '/' + encodeURIComponent(id) + '/retry', cmd, this.options);

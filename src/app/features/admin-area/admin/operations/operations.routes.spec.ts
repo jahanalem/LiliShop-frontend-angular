@@ -38,12 +38,67 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
 
   it.each([null,'Customer','Administrator'])('blocks every operations route for %s',async role=>{
     configure(role);const h=await RouterTestingHarness.create();
-    for(const path of ['checkouts','inbox','mail','controls','audit','orders/1','dispatch','finance','corrections','refunds']){
+    for(const path of ['workflow','cases','returns','warehouse','checkouts','inbox','mail','controls','audit','orders/1','dispatch','finance','corrections','refunds']){
       await h.navigateByUrl('/admin/operations/'+path);
       expect(TestBed.inject(Router).url).not.toContain('/admin/operations');
     }
     http.expectNone(r=>r.url.includes('/operations/'));
   });
+  it('cancels the old selection and keeps paused zero distinct from a failed read',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/workflow?filter=Held&page=1&order=12');
+    const req=()=>http.expectOne(r=>r.url.endsWith('/operations/workflow'));
+    const held=req();
+    expect(held.request.params.get('order')).toBe('12');
+    expect(held.request.params.get('page')).toBe('1');
+    await h.navigateByUrl('/admin/operations/workflow?filter=Pdf');
+    expect(held.cancelled).toBe(true);
+    req().flush({filter:'Pdf',rows:[],page:0,total:0,enabled:false,asOf:now});
+    h.detectChanges();
+    expect(h.routeNativeElement?.textContent).toContain('Processing is paused');
+    expect(h.routeNativeElement?.querySelector('h2')?.textContent).toContain('0');
+    await h.navigateByUrl('/admin/operations/workflow?filter=Delivery');
+    req().flush({}, {status:503,statusText:'Unavailable'});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    expect(h.routeNativeElement?.querySelector('h2')).toBeNull();
+  });
+
+  it.each([['Pdf','Rendering','Creating PDF'],['Delivery','Sending','Sending'],
+    ['Delivery','UnknownDelivery','Delivery uncertain']])('localizes active %s work in %s',async(filter,state,label)=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/workflow?filter='+filter);
+    http.expectOne(r=>r.url.endsWith('/operations/workflow')).flush({filter,total:1,asOf:now,page:0,
+      rows:[{area:'corrections',orderId:12,quantity:null,recordedAt:now,state}]});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[data-cy=work-item]')?.textContent).toContain(label);
+  });
+
+  it('does not silently widen a malformed scope to all orders',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/workflow?order=-1');
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    http.expectNone(r=>r.url.includes('/operations/workflow'));
+  });
+
+  it('discards an admin order response for a different route and never requests its children',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/orders/12');
+    http.expectOne(r=>r.url.endsWith('/orders/12')).flush({id:13,flowVersion:1,checkoutId:id,attemptId:id,lines:[]});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    http.expectNone(r=>r.url.includes('/orders/13'));
+  });
+
+  it('rejects a case link when the order review does not include that case',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/finance?order=12&case='+id);
+    http.expectOne(r=>r.url.endsWith('/finance/12/review')).flush({view:{orderId:12,cases:[],sources:[],history:[]}});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    expect(h.routeNativeElement?.querySelector('select')).toBeNull();
+  });
+
   describe('dispatch queue', () => {
     const path = '/admin/operations/dispatch';
 

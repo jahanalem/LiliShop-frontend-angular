@@ -77,7 +77,7 @@ async function setup(locale = 'en', currency: unknown = 'eur', orders: any[] = [
         basket$: of({ id: 'a1', items: [{ ...savedOrder.orderItems[0], id: 7 }] }),
         basketTotal$: of({ shipping: 0, subtotal: 59.8, total: 59.8 })
       } },
-      { provide: AccountService, useValue: { isLoggedIn: () => true } },
+      { provide: AccountService, useValue: { isLoggedIn: () => true, currentUser$: of({id: 42, role: 'Customer'}) } },
       { provide: CheckoutService, useValue: {} },
       { provide: CheckoutShipping, useValue: {
         saved: () => null, separateFrom: () => null, input: () => null, state: () => ({ kind: 'ready', quote: { shipping: 4.9, currency: 'eur' } })

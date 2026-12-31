@@ -1,5 +1,6 @@
+import { identityChanged } from 'src/app/core/services/workflow.service';
 import { AccountService } from 'src/app/core/services/account.service';
-import { Component, OnDestroy, ChangeDetectionStrategy, viewChild, inject, AfterViewInit, OnInit } from '@angular/core';
+import { Component, OnDestroy, ChangeDetectionStrategy, signal, viewChild, inject, AfterViewInit, OnInit } from '@angular/core';
 import { MatSidenav, MatSidenavModule } from '@angular/material/sidenav';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { delay, filter, map, Subject, takeUntil } from 'rxjs';
@@ -71,8 +72,12 @@ export default class AdminComponent implements OnDestroy, AfterViewInit, OnInit 
 
   constructor() {
   }
+  readonly invalidated = signal(false);
   ngOnInit(): void {
-
+    identityChanged(this.accountService).pipe(takeUntil(this.destroy$)).subscribe(() => {
+      this.invalidated.set(true);
+      void this.router.navigateByUrl('/', {replaceUrl:true});
+    });
   }
 
   ngOnDestroy(): void {

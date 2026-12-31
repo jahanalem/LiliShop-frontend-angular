@@ -1,3 +1,6 @@
+import { AccountService } from 'src/app/core/services/account.service';
+import { identityChanged } from 'src/app/core/services/workflow.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FulfillmentService } from 'src/app/core/services/fulfillment.service';
 import { CustomerProcessing } from 'src/app/shared/models/fulfillment';
 import { operationsText } from 'src/app/core/i18n/operations-text';
@@ -25,14 +28,49 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
   private route=inject(ActivatedRoute);
   private service=inject(CheckoutService);
   private subscription?:Subscription;
-  ngOnInit():void { this.refresh(); }
+  readonly cancelling = signal(false);
+  private routeSubscription?:Subscription;
+  label(key:string) { return operationsText(this.translation,key); }
+  private invalidated = false;
+  constructor() {
+    identityChanged(inject(AccountService)).pipe(takeUntilDestroyed()).subscribe(()=>{
+      this.invalidated = true;
+      this.routeSubscription?.unsubscribe();
+      this.subscription?.unsubscribe();
+      this.processingSubscription?.unsubscribe();
+      this.checkout.set(null);
+      this.processing.set(null);
+      this.cancelling.set(false);
+      this.message.set(this.t('StatusUnavailable'));
+    });
+  }
+  ngOnInit():void {
+    if (this.route.queryParamMap) this.routeSubscription = this.route.queryParamMap.subscribe(()=>this.refresh());
+    else this.refresh();
+  }
+  cancel(dialog:HTMLDialogElement) {
+    dialog.close();
+    const view = this.checkout();
+    if (!view?.canRequestCancellation || this.cancelling() ||
+        view.id !== this.route.snapshot.queryParamMap.get('checkout')) return;
+    this.cancelling.set(true);
+    this.subscription?.unsubscribe();
+    this.subscription = this.service.cancelOrderCheckout(view.id).subscribe({
+      next:()=>this.refresh(),
+      error:()=>{this.checkout.set(null);this.cancelling.set(false);this.message.set(this.label('FlowCheckAgain'));}
+    });
+  }
   refresh():void {
+    if (this.invalidated) return;
+    this.subscription?.unsubscribe();
+    this.cancelling.set(false);
     this.checkout.set(null); this.processing.set(null); this.processingError.set(false);
     this.processingSubscription?.unsubscribe();
     const id=this.route.snapshot.queryParamMap.get('checkout');
     if(!id) { this.message.set(this.t('MissingCheckout')); return; }
     this.subscription?.unsubscribe();
     this.subscription=this.service.status(id).subscribe({next:view=>{
+      if (view.id !== id) { this.message.set(this.t('StatusUnavailable')); return; }
       this.checkout.set(view);
       this.message.set(view.state === 'CancelPending' ? operationsText(this.translation, 'CasePending') :
         view.state === 'Cancelled' ? operationsText(this.translation, 'CaseRetired') : this.t(view.state==='PaymentVerified' ? 'PaymentReceived' : view.state==='ReviewRequired' ? 'PaymentReview' : 'Unverified'));
@@ -48,5 +86,5 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
       }
     },error:()=>this.message.set(this.t('StatusUnavailable'))});
   }
-  ngOnDestroy():void { this.subscription?.unsubscribe(); this.processingSubscription?.unsubscribe(); }
+  ngOnDestroy():void { this.routeSubscription?.unsubscribe(); this.subscription?.unsubscribe(); this.processingSubscription?.unsubscribe(); }
 }

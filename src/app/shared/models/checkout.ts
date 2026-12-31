@@ -40,6 +40,7 @@ export type DeliveryPlan =
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
 export interface CheckoutView {
+  canRequestCancellation?: boolean;
   financial?: FinancialSummary | null;
   shippingQuoteId?: string;
   id: string; attemptId: string; state: 'Preparing'|'Ready'|'Verifying'|'PaymentVerified'|'ReviewRequired'|'Expired'|'Cancelled'|'CancelPending';

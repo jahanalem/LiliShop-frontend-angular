@@ -14,9 +14,11 @@
     }
     @if (detail(); as c) {
       <div class="actions">
-        <button mat-button (click)="load()">{{t('RBack')}}</button>
+        <button mat-button routerLink="." [queryParams]="{order:orderId,active:workOnly}">{{t('RBack')}}</button>
         <button mat-button (click)="open(c.id)">{{t('RRefresh')}}</button>
       </div>
+      <a mat-button [routerLink]="['/admin/operations/orders',c.orderId]">{{t('ROrder')}} #{{c.orderId}}</a>
+      <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order:c.orderId,case:c.id}" queryParamsHandling="merge">{{t('FTitle')}}</a>
       <h2>{{label(c.kind)}} · {{t('ROrder')}} {{c.orderId}}</h2>
       <p>{{t('RSeparate')}}</p>
       @for (l of c.lines; track l.id) {
@@ -107,7 +109,11 @@
           <strong>{{label(row.kind)}} · {{t('ROrder')}} {{row.orderId}}</strong>
           <p>{{t('WOutstanding')}} {{row.outstanding}} · {{t('WInspect')}} {{row.inspection}} · {{t('WPosted')}} {{row.posted}}</p>
           <p [class.attention]="row.review">{{t('WJobs')}} {{row.pending}} · {{t('WReview')}} {{row.review}}</p>
-          <button mat-stroked-button data-cy="warehouse-case" (click)="open(row.id)"><bdi>{{row.id}}</bdi></button>
+          @if (match()) {
+            <button mat-stroked-button data-cy="warehouse-case" (click)="open(row.id)"><bdi>{{row.id}}</bdi></button>
+          } @else {
+            <button mat-stroked-button data-cy="warehouse-case" routerLink="." [queryParams]="{case:row.id,order:row.orderId,active:workOnly}" queryParamsHandling="merge"><bdi>{{row.id}}</bdi></button>
+          }
         </article>
       } @empty { @if (!busy()) { <p>{{t('REmpty')}}</p> } }
       @if (more) { <button mat-button (click)="load(null,true)">{{t('RMore')}}</button> }

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
@@ -17,7 +17,7 @@ describe('C4a finance', () => {
     const preview = vi.fn().mockReturnValue(of({view,previewHash:'allocation',items:[],totalMinor:100}));
     const write = vi.fn().mockReturnValue(of({action:'Authorized'}));
     TestBed.configureTestingModule({providers:[
-      {provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:{get:()=> '10'}}}},
+      {provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:convertToParamMap({order:'10'})}}},
       {provide:TranslationService,useValue:{translate:(key:string)=>key}},
       {provide:FinanceService,useValue:{preview,write}}
     ]});

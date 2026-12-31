@@ -1,0 +1,55 @@
+<app-ops-nav/>
+<section class="workflow">
+  <header><h1>{{t('FlowWork')}}</h1><a mat-button routerLink="/admin/operations/refunds" [queryParams]="context">{{t('RefundUnmatched')}}</a></header>
+  <form class="filters" (ngSubmit)="apply()">
+    <label>{{t('FlowShow')}}
+      <select name="filter" [(ngModel)]="filter" (ngModelChange)="apply()" data-cy="work-filter">
+        @for (key of filters; track key) { <option [value]="key">{{heading(key)}}</option> }
+      </select>
+    </label>
+    @if (filter!=='Incidents' && filter!=='Unmatched') {
+      <label>{{t('Order')}}<input type="number" min="1" name="order" [(ngModel)]="order" /></label>
+    }
+    <button mat-stroked-button type="submit">{{t('Refresh')}}</button>
+    @if (order && order>0) {
+      <a mat-button [routerLink]="['/admin/operations/orders',order]" [queryParams]="context">{{t('FlowOverview')}}</a>
+    }
+  </form>
+  @if (error()) { <p role="alert">{{t(error())}}</p> }
+  @else if (data(); as result) {
+    <header>
+      <h2>{{heading(result.filter)}} · <bdi>{{result.total}}</bdi></h2>
+      <p class="stamp">{{t('FlowUpdated')}} <bdi>{{time(result.asOf)}} UTC</bdi></p>
+    </header>
+    @if (stale()) { <p class="notice" role="status">{{t('FlowStale')}}</p> }
+    @if (result.enabled===false) { <p class="notice">{{t('FlowPaused')}}</p> }
+    @if (result.filter==='Refunds' || result.filter==='Held') {
+      <p>{{t('FlowLocalOnly')}} <a routerLink="/admin/operations/refunds">{{t('RefundHealth')}}</a></p>
+    }
+    @for (row of result.rows; track $index) {
+      <article data-cy="work-item">
+        <div class="row">
+          @if (row.orderId) {
+            <a [routerLink]="['/admin/operations/orders',row.orderId]" [queryParams]="context">{{t('Order')}} #<bdi>{{row.orderId}}</bdi></a>
+          }
+          @if (row.caseId) { <bdi>{{row.caseId}}</bdi> }
+          @if (row.inboxId) { <bdi>#{{row.inboxId}}</bdi> }
+          <strong>{{status(row,result.filter)}}</strong>
+          @if (row.quantity!==null) { <span>{{t(result.filter==='Receipt'?'WOutstanding':'WInspect')}} · <bdi>{{row.quantity}}</bdi></span> }
+          <a mat-stroked-button data-cy="open-work" [routerLink]="path(row)" [queryParams]="params(row)"
+             [fragment]="row.area==='orders'?'order-parcels':undefined">{{t('FOpen')}}</a>
+        </div>
+        <div class="milestones">
+          <bdi>{{time(row.recordedAt)}} {{row.recordedAt?'UTC':''}}</bdi>
+          @if (row.repayBy) { <strong>{{t('RRepayBy')}} <bdi>{{row.repayBy}}</bdi></strong> }
+          @if (row.reviewAt) { <strong>{{t('RReviewAt')}} <bdi>{{time(row.reviewAt)}} UTC</bdi></strong> }
+        </div>
+      </article>
+    } @empty { <p role="status">{{t('NoMatches')}}</p> }
+    <nav [attr.aria-label]="t('FlowWork')">
+      <button mat-button [disabled]="!result.page" (click)="apply(result.page-1)">{{t('FPrevious')}}</button>
+      <bdi>{{result.page+1}}</bdi>
+      <button mat-button [disabled]="(result.page+1)*25>=result.total" (click)="apply(result.page+1)">{{t('FNext')}}</button>
+    </nav>
+  } @else { <p role="status">{{t('Loading')}}</p> }
+</section>

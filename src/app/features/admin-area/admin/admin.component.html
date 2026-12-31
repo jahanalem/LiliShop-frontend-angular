@@ -60,7 +60,7 @@
 
   <mat-sidenav-content class="app-sidenav-content">
     <main class="content-wrapper">
-      <router-outlet></router-outlet>
+      @if (!invalidated()) { <router-outlet></router-outlet> }
     </main>
   </mat-sidenav-content>
 </mat-sidenav-container>

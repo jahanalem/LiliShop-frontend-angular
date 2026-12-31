@@ -8,7 +8,7 @@ import { MatButtonModule } from '@angular/material/button';
 
 import { MatIconModule } from '@angular/material/icon';
 
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { ActivatedRoute, RouterLink, RouterLinkActive } from '@angular/router';
 
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 
@@ -76,16 +76,68 @@ export class OperationsBadgeComponent {
 
 export class OperationsIdComponent { @Input() value: string|number|null|undefined = null; get text() { return String(this.value ?? ''); } }
 
-@Component({selector:'app-ops-nav',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[RouterLink,RouterLinkActive,OperationsTextPipe],
-
-  template:`<nav class="tabs" [attr.aria-label]="'Title' | opsText">@for(tab of tabs;track tab.key){<a [routerLink]="tab.path" routerLinkActive="selected">{{ tab.key | opsText }}</a>}</nav>`,
-
-  styles:[`.tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--ls-border);overflow-x:auto;margin:1.5rem 0}.tabs a{color:var(--ls-text-soft);text-decoration:none;padding:.85rem 1rem;white-space:nowrap;border-bottom:3px solid transparent;font-weight:550;font-size:.9rem}.tabs a.selected{color:var(--ls-brand-text);border-color:var(--ls-brand)}a:focus-visible{outline:2px solid var(--ls-brand);outline-offset:-3px}`]})
-
+@Component({
+  selector:'app-ops-nav', standalone:true, changeDetection:ChangeDetectionStrategy.OnPush,
+  imports:[RouterLink,RouterLinkActive,OperationsTextPipe],
+  template:`<nav [attr.aria-label]="'Title' | opsText">
+    <a class="home" routerLink="/admin/operations/workflow" routerLinkActive="selected" ariaCurrentWhenActive="page">
+      {{'FlowWork' | opsText}}
+    </a>
+    @if (back) {
+      <a routerLink="/admin/operations/workflow" [queryParams]="back">{{'FlowBack' | opsText}}</a>
+    }
+    @if (order && !onOrder) {
+      <a [routerLink]="['/admin/operations/orders',order]" [queryParams]="source">{{'FlowOverview' | opsText}} #<bdi>{{order}}</bdi></a>
+    }
+    @for (group of groups; track group.title) {
+      <div role="group" [attr.aria-label]="group.title | opsText">
+        <strong>{{group.title | opsText}}</strong>
+        @for (link of group.links; track link[1]) {
+          <a [queryParams]="target(link[1])" [routerLink]="link[1]==='processing'?'/admin/fulfillment':'/admin/operations/'+link[1]"
+             routerLinkActive="selected" ariaCurrentWhenActive="page">{{link[0] | opsText}}</a>
+        }
+      </div>
+    }
+  </nav>`,
+  styles:[`
+    nav { margin-block:1rem; padding:.7rem; border:1px solid var(--ls-border); border-radius:1rem;
+      background:var(--mat-sys-surface); display:grid; gap:.45rem; }
+    div { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem; min-width:0; }
+    strong { flex:0 1 11rem; color:var(--ls-text-soft); font-size:.82rem; padding-inline:.65rem; }
+    a { border-radius:.5rem; padding:.65rem; color:var(--ls-text); text-decoration:none; line-height:1.35;
+      font-size:.9rem; font-weight:550; white-space:normal; overflow-wrap:anywhere; }
+    .home,.selected { color:var(--ls-brand-text); font-weight:700; }
+    .selected,a:hover { background:var(--mat-sys-surface-container-high); text-decoration:underline; text-underline-offset:.25rem; }
+    a:focus-visible { outline:2px solid var(--ls-brand); outline-offset:-2px; }
+    @media(max-width:50rem) { strong { flex-basis:100%; } div { border-top:1px solid var(--ls-border);padding-top:.6rem; } }
+  `]
+})
 export class OperationsNavComponent {
-
-  tabs = [{key:'RefundTitle',path:'/admin/operations/refunds'},{key:'DTitle',path:'/admin/operations/corrections'},{key:'FTitle',path:'/admin/operations/finance'},{key:'WWarehouse',path:'/admin/operations/warehouse'},{key:'RQueue',path:'/admin/operations/returns'},{key:'CaseQueue',path:'/admin/operations/cases'},{key:'checkouts',path:'/admin/operations/checkouts'},{key:'inbox',path:'/admin/operations/inbox'},{key:'processing',path:'/admin/fulfillment'},{key:'dispatch',path:'/admin/operations/dispatch'},{key:'mail',path:'/admin/operations/mail'},{key:'controls',path:'/admin/operations/controls'},{key:'audit',path:'/admin/operations/audit'}];
-
+  private readonly route = inject(ActivatedRoute);
+  get source() {
+    const p = this.route.snapshot.queryParamMap;
+    return {wf:p.get('wf'),wp:p.get('wp'),wo:p.get('wo')};
+  }
+  get back() {
+    const p = this.source;
+    return p.wf ? {filter:p.wf,page:p.wp,order:p.wo} : null;
+  }
+  get onOrder() { return this.route.snapshot.data['kind']==='orders'; }
+  get order() {
+    const snapshot = this.route.snapshot;
+    const id = Number(snapshot.data['kind']==='orders' ? snapshot.paramMap.get('id') : snapshot.queryParamMap.get('order'));
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+  target(area:string) {
+    if (!this.order || !['warehouse','finance','refunds','corrections'].includes(area)) return null;
+    return {...this.source, order:this.order};
+  }
+  readonly groups = [
+    {title:'FlowSales',links:[['checkouts','checkouts'],['inbox','inbox'],['processing','processing'],['dispatch','dispatch']]},
+    {title:'FlowCases',links:[['CaseQueue','cases'],['RQueue','returns'],['WWarehouse','warehouse']]},
+    {title:'FlowMoney',links:[['FTitle','finance'],['RefundTitle','refunds'],['DTitle','corrections']]},
+    {title:'FlowSupport',links:[['mail','mail'],['controls','controls'],['audit','audit']]}
+  ];
 }
 
 @Component({selector:'app-ops-lines',standalone:true,changeDetection:ChangeDetectionStrategy.OnPush,imports:[RouterLink,OperationsTextPipe,OperationsBadgeComponent],template:`

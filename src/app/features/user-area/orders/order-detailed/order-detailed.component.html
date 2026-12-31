@@ -1,6 +1,10 @@
 @if(order(); as orderDetails)
 {
 <div class="order-container mat-elevation-z2">
+  <h1>{{t('Order')}} #<bdi>{{orderDetails.id}}</bdi></h1>
+  @if (orderDetails.hasAfterSaleAccount) {
+    <app-order-workflow [orderId]="orderDetails.id" [refresh]="progressRevision()" />
+  }
   <!-- Product Summary -->
   <app-basket-summary [currency]="orderDetails.currency" [isOrder]="true" [isBasket]="false" [items]="orderDetails.orderItems"></app-basket-summary>
   <app-order-totals [currency]="orderDetails.currency"
@@ -10,9 +14,12 @@
   </app-order-totals>
 
   @if (orderDetails.hasAfterSaleAccount) {
-    <app-after-sale-order [orderId]="orderDetails.id" />
-    <app-order-returns [orderId]="orderDetails.id" />
-    <app-order-corrections [orderId]="orderDetails.id" />
+    <div tabindex="-1" id="order-stop">
+      <app-after-sale-order [orderId]="orderDetails.id" (changed)="progressRevision.set(progressRevision()+1)" />
+    </div>
+    <div tabindex="-1" id="order-returns">
+      <app-order-returns [orderId]="orderDetails.id" (changed)="progressRevision.set(progressRevision()+1)" />
+    </div>
   }
 
   @if (orderDetails.paymentStatusCheckoutId; as checkoutId) {
@@ -49,7 +56,9 @@
     </mat-card-content>
   </mat-card>
 
-  <!-- Invoice (present once the order is paid and its invoice is issued) -->
+  <div tabindex="-1" id="order-documents">
+  <h2>{{t('FlowDocuments')}}</h2>
+  @if (invoiceFailed() || pdfFailed()) { <p role="alert">{{t('FlowUnavailable')}}</p> }
   @if (invoice(); as inv) {
     <div class="invoice-info">
       <mat-card class="mat-elevation-z1">
@@ -58,7 +67,7 @@
         </mat-card-header>
         <mat-card-content>
           <ul class="address-list">
-            <li>{{ TranslationKeys.Orders.InvoiceNumber | translate }}: {{ inv.invoiceNumber }}</li>
+            <li>{{ TranslationKeys.Orders.InvoiceNumber | translate }}: <bdi>{{ inv.invoiceNumber }}</bdi></li>
             <li>{{ TranslationKeys.Orders.InvoiceDate | translate }}: {{ inv.issueDate | date:'mediumDate' }}</li>
           </ul>
           <button type="button" mat-stroked-button (click)="downloadInvoicePdf()">
@@ -70,6 +79,10 @@
     </div>
   }
 
+  @if (orderDetails.hasAfterSaleAccount) {
+    <app-order-corrections [orderId]="orderDetails.id" />
+  }
+  </div>
   <!-- Shipping Address -->
   <div class="shipping-address">
     <mat-card class="mat-elevation-z1">

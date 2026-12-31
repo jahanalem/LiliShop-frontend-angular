@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -23,16 +23,18 @@ import { OperationsDisplay, OperationsNavComponent, OperationsTextPipe } from '.
       <button mat-stroked-button (click)="load()" [disabled]="busy() || !!pending()">{{ 'Refresh' | opsText }}</button>
       @if (error()) { <p role="alert">{{ error() | opsText }}</p> }
       @if (detail(); as d) {
+        <button mat-button routerLink="." [queryParams]="{open:openOnly}" [disabled]="busy() || !!pending()">{{'RBack' | opsText}}</button>
         <article class="panel">
           <h2>{{ ('Case' + d.case.state) | opsText }}</h2>
           <bdi>{{ d.case.id }}</bdi>
           @if (d.case.orderId) { <a [routerLink]="['/admin/operations/orders', d.case.orderId]">{{ 'Order' | opsText }} #{{ d.case.orderId }}</a> }
           @if (d.case.remedy === 'Outstanding') { <p>{{ 'RefundCaseNote' | opsText }}</p>
             @if (d.case.orderId) {
+              <a mat-stroked-button routerLink="/admin/operations/finance" [queryParams]="{order:d.case.orderId,case:d.case.id}" queryParamsHandling="merge">{{ 'FTitle' | opsText }}</a>
               <a mat-stroked-button routerLink="/admin/operations/refunds" [queryParams]="{order:d.case.orderId}">{{ 'RefundTitle' | opsText }}</a>
             }
             @if (d.case.state==='Cancelled') {
-              <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:d.case.id}">{{ 'WWarehouse' | opsText }}</a>
+              <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:d.case.id,order:d.case.orderId}">{{ 'WWarehouse' | opsText }}</a>
             } }
           @if (d.case.state === 'Pending' || d.case.state === 'Review') {
             <p>{{ 'CaseAttempts' | opsText }} {{ d.attempts }} · {{ time(d.nextAttemptAt) }} UTC</p>
@@ -53,13 +55,13 @@ import { OperationsDisplay, OperationsNavComponent, OperationsTextPipe } from '.
       }
       @for (row of rows(); track row.id) {
         <div class="case-row">
-          <button mat-stroked-button (click)="select(row.id)" [disabled]="busy() || !!pending()">{{ ('Case' + row.state) | opsText }}</button>
+          <button mat-stroked-button routerLink="." [queryParams]="{case:row.id,order:row.orderId,open:openOnly}" queryParamsHandling="merge" [disabled]="busy() || !!pending()">{{ ('Case' + row.state) | opsText }}</button>
           <bdi>{{ row.id }}</bdi>
           @if (row.orderId) { <span>{{ 'Order' | opsText }} #{{ row.orderId }}</span> }
           <bdi>{{ time(row.receivedAt) }} UTC</bdi>
           @if (row.remedy === 'Outstanding') { <strong>{{ 'RefundCaseNote' | opsText }}</strong> }
         </div>
-      } @empty { @if (!busy() && !error()) { <p>{{ 'CaseEmpty' | opsText }}</p> } }
+      } @empty { @if (!detail() && !busy() && !error()) { <p>{{ 'CaseEmpty' | opsText }}</p> } }
       @if (more()) {
         <button mat-button [disabled]="busy() || !!pending()" (click)="load(rows().at(-1)?.cursor)">{{ 'CaseMore' | opsText }}</button>
       }
@@ -76,7 +78,12 @@ export class CaseQueueComponent extends OperationsDisplay implements OnInit, OnD
   readonly error = signal('');
   openOnly = true;
   reason = '';
-  ngOnInit() { this.load(); }
+  private readonly route = inject(ActivatedRoute);
+  ngOnInit() {
+    const id = this.route.snapshot.queryParamMap.get('case');
+    this.openOnly = this.route.snapshot.queryParamMap.get('open') !== 'false';
+    if (id) this.select(id); else this.load();
+  }
   ngOnDestroy() { this.request?.unsubscribe(); }
   load(before?: number) {
     this.error.set('');
@@ -92,8 +99,13 @@ export class CaseQueueComponent extends OperationsDisplay implements OnInit, OnD
     this.reason = '';
     this.error.set('');
     this.detail.set(null);
-    this.request = this.api.detail(id).subscribe({
-      next: detail => { this.detail.set(detail); this.busy.set(false); },
+    this.request = this.api.detail(id,Number(this.route.snapshot.queryParamMap.get('order')) || undefined).subscribe({
+      next: detail => {
+        const order = this.route.snapshot.queryParamMap.get('order');
+        if (detail.case.id !== id || order && detail.case.orderId !== Number(order)) {
+          this.error.set('CaseUnavailable'); this.busy.set(false); return;
+        }
+        this.detail.set(detail); this.busy.set(false); },
       error: () => { this.error.set('CaseUnavailable'); this.busy.set(false); },
     });
   }
