@@ -1,3 +1,6 @@
+@if (orderPilot) {
+  <a mat-button routerLink="/guest-order">{{ TranslationKeys.GuestOrder.Access | translate }}</a>
+}
 @if(basket(); as currentBasket)
 {
   <div class="basket-container">

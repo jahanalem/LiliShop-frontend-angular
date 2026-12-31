@@ -70,7 +70,7 @@ export interface RefundCommand {
 
 export interface CustomerRefund {
   reference:string;
-  state:'Requested'|'Reserved'|'Processing'|'Uncertain'|'Confirmed'|'Review';
+  state:'Requested'|'Reserved'|'Approved'|'Processing'|'Uncertain'|'Confirmed'|'Review';
   amountMinor:number;
 }
 

@@ -1,0 +1,80 @@
+@let data = detail();
+@let order = data.order;
+<h2>{{ labels.Order | translate }} <bdi>#{{ order.id }}</bdi></h2>
+<p>{{ (data.workflow.paidAt ? labels.PaymentVerified : labels.Pending) | translate }}</p>
+<ul>
+  @for (item of order.orderItems; track $index) {
+    <li>{{item.quantity}} × <bdi>{{item.productName}}</bdi>
+      @if (item.variantDescription) { · <bdi>{{item.variantDescription}}</bdi> }
+      @if (item.sku) { · <bdi>{{item.sku}}</bdi> }
+      @if (item.lineGross != null) { · <bdi>{{item.lineGross | money:order.currency}}</bdi> }
+    </li>
+  }
+</ul>
+<app-order-totals [currency]="order.currency" [shippingPrice]="order.shippingPrice"
+  [financial]="order.financial ?? data.invoice?.financial" [subtotal]="order.subtotal" [total]="order.total"/>
+<app-order-workflow [orderId]="order.id" [projection]="progress()"/>
+<section>
+  <h2>{{ shipping.Shipping | translate }}</h2>
+  <p>{{ shipping[order.shippingStatus ?? 'HistoryUnavailable'] | translate }}</p>
+  @for (parcel of order.parcels; track $index) {
+    <h3>{{ shipping.Parcel | translate }} {{ $index + 1 }}</h3>
+    <p>{{ shipping.DispatchedAt | translate }} · <bdi>{{ parcel.dispatchedAt | date:'medium' }}</bdi></p>
+    <p>{{ shipping.Carrier | translate }} · <bdi>{{ parcel.carrier }}</bdi></p>
+    @if (parcel.trackingNumber) {
+      <p>{{ shipping.TrackingNumber | translate }} · <bdi>{{ parcel.trackingNumber }}</bdi></p>
+    }
+    <ul>
+      @for (item of parcel.items; track $index) {
+        <li>{{item.quantity}} × <bdi>{{item.productName}} {{item.variantDescription}} {{item.sku}}</bdi></li>
+      }
+    </ul>
+  }
+</section>
+<section id="order-documents" tabindex="-1">
+  @if (data.invoice; as invoice) {
+    <h2>{{labels.Invoice | translate}} <bdi>{{invoice.invoiceNumber}}</bdi></h2>
+    <p><bdi>{{invoice.issueDate | date:'mediumDate'}} · {{invoice.totalGross | money:invoice.currency}}</bdi></p>
+    <details>
+      <summary>{{invoiceText.Description | translate}}</summary>
+      <dl>
+        <dt>{{invoiceText.From | translate}}</dt>
+        <dd><bdi>{{invoice.sellerLegalName}} · {{invoice.sellerAddressLine}}</bdi></dd>
+        <dt>{{invoiceText.BillTo | translate}}</dt>
+        <dd><bdi>{{invoice.billingFirstName}} {{invoice.billingLastName}}, {{invoice.billingStreet}},
+          {{invoice.billingZipCode}} {{invoice.billingCity}} {{invoice.billingState}} {{invoice.billingCountry}}</bdi></dd>
+      </dl>
+      <ul>
+        @for (line of invoice.lines; track line.position) {
+          <li>{{line.quantity}} × <bdi>{{line.productName}} {{line.variantDescription}}</bdi>
+            · <bdi>{{line.lineTotalGross | money:invoice.currency}}</bdi></li>
+        }
+      </ul>
+      <p>{{invoiceText.Shipping | translate}} · <bdi>{{invoice.shippingGross | money:invoice.currency}}</bdi></p>
+      @if (invoice.taxNote) { <p>{{invoice.taxNote}}</p> }
+    </details>
+    @if (data.invoicePdfReady) {
+      <button mat-stroked-button data-cy="invoice" (click)="download.emit({invoice:invoice.id})">{{labels.Download | translate}}</button>
+    }
+  }
+  @for (document of data.corrections; track document.id) {
+    <app-correction-card [doc]="document" [orderId]="order.id" [downloadFromOrder]="correction"/>
+  }
+</section>
+<app-order-refunds [orderId]="order.id" [projection]="data.refunds"/>
+<fieldset [disabled]="!canAct()">
+  <div id="order-stop" tabindex="-1">
+    <app-after-sale-order [orderId]="order.id" [projection]="data.cases"
+      (reviewed)="action.emit({purpose:'Cancel', orderId:order.id, cancellation:$event})"/>
+  </div>
+  <div id="order-returns" tabindex="-1">
+    @if (canAct()) {
+      <app-declaration [orderId]="order.id" [balances]="data.returns.balances" [requireVerification]="true"
+        (reviewed)="action.emit({purpose:'Return', orderId:order.id, expectedOrderRevision:data.cases.orderRevision, declaration:$event})"/>
+    }
+    @for (item of data.returns.cases; track item.id) {
+      <app-return-detail [detail]="item" [balances]="data.returns.balances" [requireVerification]="true"
+        (reviewed)="action.emit({purpose:'Evidence', orderId:order.id, caseId:item.id, evidence:$event})"/>
+    }
+  </div>
+</fieldset>

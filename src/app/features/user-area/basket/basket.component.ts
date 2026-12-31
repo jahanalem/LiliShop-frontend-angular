@@ -28,6 +28,7 @@ export class BasketComponent implements OnInit {
 
   private basketService = inject(BasketService);
   readonly guest = signal(false);
+  readonly orderPilot = location.protocol === 'https:' && location.hostname === 'localhost';
 
   constructor() {
     if (guestHost()) inject(GuestApi).inspect().pipe(takeUntilDestroyed()).subscribe({

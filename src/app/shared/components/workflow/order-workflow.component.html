@@ -1,7 +1,7 @@
 <section class="workflow" aria-labelledby="progress-heading" [attr.aria-busy]="busy()">
   <header>
     <h2 id="progress-heading">{{t('FlowProgress')}}</h2>
-    <button type="button" mat-button [disabled]="busy()" (click)="load()">{{t('Refresh')}}</button>
+    @if (!projection) { <button type="button" mat-button [disabled]="busy()" (click)="load()">{{t('Refresh')}}</button> }
   </header>
   @if (busy()) { <p role="status">{{t('Loading')}}</p> }
   @if (error()) { <p role="alert">{{t('FlowUnavailable')}}</p> }
@@ -60,7 +60,7 @@
         </article>
       }
     }
-    @if (v.credits.length) {
+    @if (v.credits?.length) {
       <h3>{{t('FlowApproved')}}</h3>
       <p>{{t('FlowSeparate')}}</p>
       @for (a of v.credits; track a.id) {
@@ -73,7 +73,7 @@
       }
     }
     @if (v.moreCases || v.moreCredits) { <p>{{t('FlowRecent')}}</p> }
-    @if (v.history.length || older()) {
+    @if (v.history?.length || older()) {
       <h3>{{t('FlowTimeline')}}</h3>
       <ol>
         @for (entry of v.history; track entry.id) {

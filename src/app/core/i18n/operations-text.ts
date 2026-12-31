@@ -129,6 +129,7 @@ export const operationsFallback: Record<string,string> = {
   RefundNoCash:"No cash due",
   RefundReview:"Review required",
   RefundRequested:"Refund requested",
+  RefundApproved:"Refund approved",
   RefundReserved:"Refund amount reserved",
   RefundProcessing:"Refund processing",
   RefundConfirmed:"Refund confirmed by Stripe",

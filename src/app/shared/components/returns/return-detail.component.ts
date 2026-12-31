@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { Capacity, ReturnCase } from 'src/app/core/services/returns.service';
+import { Capacity, ReturnCase, ReturnWrite } from 'src/app/core/services/returns.service';
 import { CaseWriter } from './return-display';
 
 @Component({
@@ -13,6 +13,8 @@ export class ReturnDetailComponent extends CaseWriter {
   @Input() staff = false;
   @Input() balances:Capacity[] = [];
   @Output() saved = new EventEmitter<void>();
+  @Input() requireVerification = false;
+  @Output() reviewed = new EventEmitter<ReturnWrite>();
   kind = 'Sending';
   status = 'Reported';
   occurred = '';
@@ -30,8 +32,10 @@ export class ReturnDetailComponent extends CaseWriter {
     }
     const last = this.detail.evidence.find(f => f.kind === this.kind && f.status !== 'Superseded' &&
       (f.shipmentId ?? undefined) === shipmentId);
-    this.submit(this.detail.id, 'evidence', {expectedRevision:this.detail.revision,
+    const request = {expectedRevision:this.detail.revision,
       kind:this.kind, status:this.status, occurredAt, shipmentId, source:this.source,
-      reference:this.reference, supersedesId:last?.id}, this.staff, () => this.saved.emit());
+      reference:this.reference, supersedesId:last?.id};
+    if (this.requireVerification) this.reviewed.emit({...request, commandId:crypto.randomUUID()});
+    else this.submit(this.detail.id, 'evidence', request, this.staff, () => this.saved.emit());
   }
 }

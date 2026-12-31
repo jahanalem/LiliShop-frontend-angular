@@ -5,6 +5,10 @@
   @if (session(); as s) {
     @if (checkout(); as view) {
       <p role="status">{{ status() | translate }}</p>
+      @if (view.recoveryReference) {
+        <p>{{ orders.Reference | translate }} <bdi>{{ view.recoveryReference }}</bdi></p>
+        <p>{{ orders.KeepReference | translate }}</p>
+      }
       <app-order-totals [subtotal]="view.subtotal" [shippingPrice]="view.shipping" [currency]="view.currency"
         [financial]="view.financial" [total]="view.total" />
       @if (view.state === 'Ready' || view.state === 'Preparing') {
@@ -99,6 +103,7 @@
     }
   }
   <nav>
+    <a mat-button routerLink="/guest-order">{{ orders.Access | translate }}</a>
     <a mat-button routerLink="/basket">{{ text.BackToBasket | translate }}</a>
     @if ((problem() && problem() !== guest.Anonymous) || session()?.csrf) {
       <button mat-button type="button" [disabled]="busy()" (click)="refresh()">{{ guest.Check | translate }}</button>

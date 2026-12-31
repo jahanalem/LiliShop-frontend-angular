@@ -9,6 +9,8 @@ import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { OrderWorkflow, WorkflowService } from 'src/app/core/services/workflow.service';
 import { MoneyPipe } from '../../pipes/money.pipe';
 
+type VisibleProgress = Pick<OrderWorkflow,'orderId'|'orderedAt'|'paidAt'|'invoicedAt'|'asOf'|'lines'|'canCancel'>;
+
 @Component({
   selector:'app-order-workflow', standalone:true, imports:[DatePipe,MoneyPipe,MatButtonModule,RouterLink],
   changeDetection:ChangeDetectionStrategy.OnPush,
@@ -18,13 +20,14 @@ export class OrderWorkflowComponent implements OnChanges {
   @Input({required:true}) orderId!:number;
   @Input() staff = false;
   @Input() refresh = 0;
+  @Input() projection?: VisibleProgress;
   private readonly api = inject(WorkflowService);
   private readonly translation = inject(TranslationService);
   private readonly destroy = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
   private request?: Subscription;
   private previous:(number|undefined)[] = [];
-  readonly view = signal<OrderWorkflow|null>(null);
+  readonly view = signal<(VisibleProgress & Partial<OrderWorkflow>)|null>(null);
   readonly busy = signal(false);
   readonly error = signal(false);
   readonly older = signal(false);
@@ -34,6 +37,10 @@ export class OrderWorkflowComponent implements OnChanges {
 
   load(cursors:(number|undefined)[] = []) {
     this.request?.unsubscribe();
+    if (this.projection) {
+      this.view.set(this.projection.orderId === this.orderId ? this.projection : null);
+      return;
+    }
     this.error.set(false);
     this.busy.set(true);
     this.view.set(null);
@@ -51,7 +58,7 @@ export class OrderWorkflowComponent implements OnChanges {
   }
 
   history(back:boolean) {
-    const end = this.view()?.history.at(-1)?.id;
+    const end = this.view()?.history?.at(-1)?.id;
     if (back || end) this.load(back ? this.previous.slice(0,-1) : [...this.previous,end]);
   }
 

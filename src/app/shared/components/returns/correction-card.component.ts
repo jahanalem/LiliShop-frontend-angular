@@ -6,13 +6,15 @@ import { operationsText } from 'src/app/core/i18n/operations-text';
 import { Correction, CorrectionsService } from 'src/app/core/services/corrections.service';
 import { MoneyPipe } from '../../pipes/money.pipe';
 
+type CustomerDocument = Omit<Correction,'cashState'|'reason'> & Partial<Pick<Correction,'cashState'|'reason'>>;
+
 @Component({
   selector:'app-correction-card', standalone:true, imports:[MoneyPipe,MatButtonModule],
   styleUrls:['./returns.scss'], template:`
     <h3>{{t('FIssued')}} · <bdi>{{doc.number}}</bdi></h3>
     <p>{{t('DOriginal')}} <bdi>{{doc.originalNumber}}</bdi> · {{t('DIssueDate')}} <bdi>{{doc.issuedAt.slice(0,10)}}</bdi>
       · {{t('DEffective')}} <bdi>{{doc.effectiveDate}}</bdi></p>
-    <p>{{t('FReason')}} · <bdi>{{doc.reason}}</bdi></p>
+    @if (doc.reason) { <p>{{t('FReason')}} · <bdi>{{doc.reason}}</bdi></p> }
     @if (doc.cashState==='Reserved') { <p>{{t('FProgress')}}</p> }
     @if (doc.cashState==='Succeeded') { <p>{{t('RefundConfirmed')}} · {{t('RefundBank')}}</p> }
     @if (doc.cashState==='Uncertain' || doc.cashState==='Review') {
@@ -32,9 +34,10 @@ import { MoneyPipe } from '../../pipes/money.pipe';
   `
 })
 export class CorrectionCardComponent {
-  @Input({required:true}) doc!:Correction;
+  @Input({required:true}) doc!:CustomerDocument;
   @Input({required:true}) orderId!:number;
   @Input() staff = false;
+  @Input() downloadFromOrder?: (document:CustomerDocument) => void;
   private readonly destroy = inject(DestroyRef);
   private readonly api = inject(CorrectionsService);
   private readonly translations = inject(TranslationService);
@@ -44,6 +47,7 @@ export class CorrectionCardComponent {
 
   download() {
     if (this.busy() || this.doc.pdfState!=='Archived') return;
+    if (this.downloadFromOrder) return this.downloadFromOrder(this.doc);
     this.failed.set(false);
     this.busy.set(true);
     const doc = this.doc;

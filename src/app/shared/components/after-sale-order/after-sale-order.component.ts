@@ -20,7 +20,9 @@ import { operationsText } from 'src/app/core/i18n/operations-text';
       <mat-card-content>
         <div class="heading">
           <h3>{{ t('CaseOrder') }}</h3>
-          <button mat-stroked-button type="button" [disabled]="busy() || !!retry()" (click)="load()">{{ t('Refresh') }}</button>
+          @if (!projection) {
+            <button mat-stroked-button type="button" [disabled]="busy() || !!retry()" (click)="load()">{{ t('Refresh') }}</button>
+          }
         </div>
         @if (error()) { <p role="alert">{{ t(error()) }}</p> }
         @if (retry()) {
@@ -80,6 +82,8 @@ import { operationsText } from 'src/app/core/i18n/operations-text';
 export class AfterSaleOrderComponent implements OnChanges, OnDestroy {
   @Input({required:true}) orderId!: number;
   @Input() admin = false;
+  @Input() projection?: OrderCases;
+  readonly reviewed = output<CancelRequest>();
   readonly changed = output<void>();
   private readonly api = inject(AfterSalesService);
   private readonly i18n = inject(TranslationService);
@@ -101,6 +105,7 @@ export class AfterSaleOrderComponent implements OnChanges, OnDestroy {
     this.confirmed = false;
     this.reason = '';
     this.error.set(message);
+    if (this.projection) { this.data.set(this.projection); return; }
     this.busy.set(true);
     this.request = this.api.read(this.orderId, this.admin).subscribe({
       next: data => { this.data.set(data); this.busy.set(false); },
@@ -124,6 +129,7 @@ export class AfterSaleOrderComponent implements OnChanges, OnDestroy {
       items: d.lines.filter(l => this.units[l.orderItemId]).map(l => ({ orderItemId: l.orderItemId, quantity: this.units[l.orderItemId]! })),
     };
     this.busy.set(true);
+    if (this.projection) { this.busy.set(false); this.reviewed.emit(cmd); return; }
     this.request = this.api.cancel(this.orderId, this.admin, cmd).subscribe({
       next: () => { this.retry.set(null); this.load(); this.changed.emit(); },
       error: e => {

@@ -1,0 +1,99 @@
+<main class="guest-order" [attr.aria-busy]="busy()">
+  <h1>{{labels.Order | translate}}</h1>
+  @if (!pilot) { <p role="status">{{labels.Unavailable | translate}}</p> }
+  @else {
+    @if (message()) {
+      <p role="status">{{message() | translate}} @if (receipt()) { <bdi>{{receipt()}}</bdi> }</p>
+    }
+    @if (problem()) { <p role="alert">{{problem() | translate}}</p> }
+    @if (busy()) { <p role="status">{{ payment.Checking | translate }}</p> }
+    @if (linked()) {
+      <p role="status">{{labels.Linked | translate}}</p>
+      <a mat-flat-button routerLink="/orders">{{labels.MyOrders | translate}}</a>
+    } @else if (grant(); as session) {
+      @if (session.csrf) {
+        <div class="controls">
+          <button mat-stroked-button data-cy="end-access" [disabled]="busy()" (click)="end()">{{labels.End | translate}}</button>
+          <button mat-button data-cy="refresh" [disabled]="busy()" (click)="begin()">{{labels.Check | translate}}</button>
+        </div>
+      }
+      @if (session.scope==='None' && (session.canRecover || session.canRead) || session.scope==='Challenge' && resend()) {
+        <fieldset [disabled]="busy()">
+          <legend>{{labels.Access | translate}}</legend>
+          <p>{{labels.Help | translate}}</p>
+          <label>{{labels.Reference | translate}}
+            <input #reference data-cy="order-reference" autocomplete="off" spellcheck="false" maxlength="64" required dir="ltr">
+          </label>
+          <label>{{guest.Email | translate}}
+            <input #email data-cy="order-email" type="email" autocomplete="off" maxlength="254" required dir="ltr">
+          </label>
+          <button mat-flat-button data-cy="send" (click)="send(reference,email)">{{guest.Send | translate}}</button>
+        </fieldset>
+      } @else if (linking()==='password') {
+        <fieldset [disabled]="busy()">
+          <legend>{{labels.Link | translate}} #{{session.orderId}}</legend>
+          <p><bdi>{{accountLabel()}}</bdi></p>
+          <label>{{labels.Password | translate}}
+            <input #password data-cy="password" type="password" autocomplete="current-password" maxlength="256" required>
+          </label>
+          <label>{{labels.Mfa | translate}}
+            <input #mfa data-cy="mfa" type="password" inputmode="numeric" autocomplete="off" maxlength="8" dir="ltr">
+          </label>
+          <label><input #agree data-cy="agree" type="checkbox" (change)="consent.set(agree.checked)">{{labels.LinkConsent | translate}}</label>
+          <button mat-flat-button data-cy="reauth" [disabled]="!consent()" (click)="reauthenticate(password,mfa,agree.checked)">{{labels.SendLink | translate}}</button>
+        </fieldset>
+      } @else if (session.scope==='Challenge' || action() || linking()==='code') {
+        <fieldset [disabled]="busy()">
+          @let link = linking()==='code';
+          @let pending = action();
+          <legend>{{ (link ? labels.ConfirmLink : pending?.purpose==='Cancel' ? labels.CancelAction :
+            pending?.purpose==='Return' ? labels.ReturnAction : pending ? labels.EvidenceAction : labels.Continue) | translate }}</legend>
+          @if (session.orderId) { <p>{{labels.Order | translate}} #{{session.orderId}} <bdi>{{accountLabel()}}</bdi></p> }
+          @if (pending?.purpose==='Cancel') {
+            <ul>@for (item of pending!.cancellation.items; track item.orderItemId) { <li>#{{item.orderItemId}} × {{item.quantity}}</li> }</ul>
+          }
+          <p>{{(link ? labels.LinkCode : pending ? labels.ActionCode : labels.CodePrompt) | translate}}</p>
+          <label>{{guest.Code | translate}}
+            <input #proof data-cy="access-proof" type="password" maxlength="8" inputmode="numeric" autocomplete="off" dir="ltr">
+          </label>
+          <button mat-flat-button data-cy="verify" (click)="verify(proof)">{{(link ? labels.ConfirmLink : guest.Contact) | translate}}</button>
+          @if (session.scope==='Challenge') {
+            <button mat-button (click)="resend.set(true)">{{guest.Edit | translate}}</button>
+          }
+        </fieldset>
+      } @else if (detail(); as data) {
+        <fieldset [disabled]="busy()">
+          <app-guest-order-detail [detail]="data" [canAct]="session.canAct"
+            (action)="prepare($event)" (download)="download($event)"/>
+          @if (session.canLink && mayLink()) {
+            <button mat-stroked-button data-cy="link" (click)="beginLink()">{{labels.Link | translate}}</button>
+          } @else if (session.canLink && !signedIn()) {
+            <p>{{labels.LinkHelp | translate}}</p>
+            <a mat-button [routerLink]="['/account/login']" [queryParams]="{returnUrl:'/guest-order'}">{{labels.SignIn | translate}}</a>
+          }
+        </fieldset>
+      } @else if (checkout(); as view) {
+        <fieldset [disabled]="busy()">
+          <legend>{{labels.Order | translate}}</legend>
+          <p role="status">{{ (view.state==='PaymentVerified' ? labels.PaymentVerified : view.state==='Cancelled' ? guest.Cancelled :
+            view.state==='ReviewRequired' ? payment.Review : view.state==='Expired' ? guest.Expired : labels.Pending) | translate }}</p>
+          <app-order-totals [subtotal]="view.subtotal" [shippingPrice]="view.shipping" [currency]="view.currency"
+            [financial]="view.financial" [total]="view.total"/>
+          @if (view.state==='Ready' || view.state==='Preparing') {
+            <label><input type="checkbox" [checked]="consent()" (change)="consent.set(!consent())">{{guest.Consent | translate}}</label>
+            <button mat-flat-button [disabled]="!consent()" (click)="recoverAction()">{{guest.Retry | translate}}</button>
+          }
+          @if (view.state==='Ready' || view.state==='Preparing' || view.state==='Expired') {
+            <button mat-stroked-button (click)="recoverAction(true)">{{guest.Cancel | translate}}</button>
+          }
+        </fieldset>
+      }
+      <p class="note">{{labels.Private | translate}}</p>
+    } @else {
+      @if (signedIn()) { <p>{{labels.AlreadySigned | translate}}</p> }
+      <button mat-flat-button data-cy="guest-mode" [disabled]="busy()" (click)="begin()">{{labels.Start | translate}}</button>
+      @if (signedIn()) { <a mat-button routerLink="/orders">{{labels.MyOrders | translate}}</a> }
+    }
+  }
+  <nav><a mat-button routerLink="/withdrawal">{{labels.Withdraw | translate}}</a></nav>
+</main>

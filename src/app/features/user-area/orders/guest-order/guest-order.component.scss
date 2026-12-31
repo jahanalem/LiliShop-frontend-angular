@@ -1,0 +1,26 @@
+.guest-order {
+  max-inline-size: 55rem;
+  margin: clamp(1rem, 3vw, 2rem) auto;
+  padding-inline: clamp(.8rem, 4vw, 2rem);
+  overflow-wrap: anywhere;
+}
+fieldset { min-inline-size: 0; padding: 0; margin: 0; border: 0; }
+legend, h2 { font-size: 1.25rem; font-weight: 600; }
+label { display: block; margin-block: 1rem; }
+input:not([type=checkbox]) {
+  display:block;
+  inline-size:100%;
+  max-inline-size:30rem;
+  min-block-size:2.8rem;
+  background:var(--ls-surface);
+  border:1px solid var(--ls-border-strong);
+  border-radius:var(--ls-radius-sm);
+  padding-inline:.75rem;
+  color:inherit;
+}
+input:focus-visible { outline:2px solid var(--ls-focus-ring); outline-offset:2px; }
+input[type=checkbox] { margin-inline-end:.65rem; }
+button, a { margin-block:.45rem; margin-inline-end:.4rem; height:auto; min-block-size:2.75rem; }
+section, .note { margin-block:1.25rem; padding:1rem; background:var(--ls-surface); border:1px solid var(--ls-border); border-radius:var(--ls-radius-md); }
+[role=alert] { color:var(--ls-danger); }
+.controls, nav { display:flex; flex-wrap:wrap; justify-content:space-between; }

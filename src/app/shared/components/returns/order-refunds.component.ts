@@ -30,6 +30,7 @@ import { MoneyPipe } from '../../pipes/money.pipe';
 })
 export class OrderRefundsComponent implements OnChanges {
   @Input({required:true}) orderId!:number;
+  @Input() projection?:CustomerRefund[];
   private readonly destroy = inject(DestroyRef);
   private readonly labels = inject(TranslationService);
   private readonly refunds = inject(RefundsService);
@@ -45,6 +46,7 @@ export class OrderRefundsComponent implements OnChanges {
     this.items.set([]);
     this.reserved.set(false);
     this.failed.set(false);
+    if (this.projection) { this.items.set(this.projection); return; }
     const order = this.orderId;
     this.request = this.refunds.mine(order).pipe(
       // Preserve the earlier notice for a reservation without a detailed progress record.

@@ -12,26 +12,12 @@ import { OrderTotalsComponent } from 'src/app/shared/components/order-totals/ord
 import { LOCAL_STORAGE_KEYS } from 'src/app/shared/constants/auth';
 import type { IAddress } from 'src/app/shared/models/address';
 import type { CheckoutView, ShippingQuoteView } from 'src/app/shared/models/checkout';
-import { sameFinancials, validSummary } from 'src/app/shared/models/financial-summary';
+import { validMoney, samePurchase } from './guest-purchase';
 import { destination, emptyAddress, sameBilling, validAddress } from 'src/app/shared/models/purchase-address';
 import { MoneyPipe } from 'src/app/shared/pipes/money.pipe';
-import { cents, matchesLines } from '../checkout-shipping';
+import { matchesLines } from '../checkout-shipping';
 import { AddressReviewComponent, PurchaseAddressComponent } from '../purchase-address.component';
 import { GuestApi, GuestBasket, GuestLine, GuestSession, GuestTerms, guestHost } from './guest-api';
-
-function validMoney(value: ShippingQuoteView | CheckoutView): boolean {
-  const { totalMinor, currency, financial, financialHash, total, subtotal, shipping } = value;
-  return currency === 'eur' && !!financial && !!financialHash && /^[A-F0-9]{64}$/.test(financialHash) &&
-    typeof totalMinor === 'number' && totalMinor > 0 && cents(total) === totalMinor &&
-    cents(subtotal) + cents(shipping) === totalMinor && validSummary(financial, totalMinor);
-}
-
-function samePurchase(q: ShippingQuoteView | CheckoutView, view: CheckoutView): boolean {
-  return ('attemptId' in q ? q.id === view.id && q.attemptId === view.attemptId &&
-    q.shippingQuoteId === view.shippingQuoteId && sameBilling(q.billToAddress, view.billToAddress) : q.id === view.shippingQuoteId) &&
-    q.financialHash === view.financialHash && q.totalMinor === view.totalMinor &&
-    q.subtotal === view.subtotal && q.shipping === view.shipping && sameFinancials(q.financial, view.financial);
-}
 
 @Component({
   selector: 'app-guest-checkout', imports: [MatButtonModule, MatStepperModule, RouterLink, TranslatePipe,
@@ -40,6 +26,7 @@ function samePurchase(q: ShippingQuoteView | CheckoutView, view: CheckoutView): 
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class GuestCheckoutComponent implements OnInit, OnDestroy {
+  readonly orders = TranslationKeys.GuestOrder;
   readonly text = TranslationKeys.Checkout;
   readonly guest = this.text.Guest;
   private readonly api = inject(GuestApi);

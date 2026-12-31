@@ -14,6 +14,8 @@ export class DeclarationComponent extends ReturnDisplay {
   @Input() staff = false;
   @Input() balances:Capacity[] = [];
   @Output() saved = new EventEmitter<void>();
+  @Input() requireVerification = false;
+  @Output() reviewed = new EventEmitter<Intake & {commandId:string}>();
   kind = 'Withdrawal';
   name = '';
   email = '';
@@ -61,6 +63,11 @@ export class DeclarationComponent extends ReturnDisplay {
     this.busy.set(true);
     // Keep an unverified activation time distinct from server receipt. No form text goes into storage.
     if (!this.staff) cmd.activatedAt ??= new Date().toISOString();
+    if (this.requireVerification) {
+      this.busy.set(false);
+      this.reviewed.emit(cmd);
+      return;
+    }
     let slot = '';
     try {
       const data = JSON.stringify([this.staff,this.orderId,{...cmd,commandId:undefined,activatedAt:undefined}]);
