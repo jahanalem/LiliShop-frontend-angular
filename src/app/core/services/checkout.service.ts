@@ -5,6 +5,7 @@ import {
   CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, PaymentProfile, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView,
 } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
+import { destination, sameBilling } from 'src/app/shared/models/purchase-address';
 
 import { catchError, map, Observable, of, from, firstValueFrom, forkJoin, switchMap, take, tap, timeout } from 'rxjs';
 import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
@@ -14,6 +15,14 @@ import { environment } from 'src/environments/environment';
 
 
 interface SavedCheckout { requestKey: string; fingerprint: string; checkoutId: string | null; }
+type RetainedInput = CheckoutInput & { separateBilling?: true };
+
+// Keep the existing request identity, but never persist the separate billing address.
+// The server binds that address to the quote and returns it only to its owner.
+function retained(input: CheckoutInput): string {
+  const { billToAddress, ...original } = input;
+  return JSON.stringify(billToAddress ? { ...original, separateBilling: true } : original);
+}
 
 @Injectable({
   providedIn: 'root'
@@ -40,7 +49,7 @@ export class CheckoutService {
     return from(this.storageKey()).pipe(switchMap(key => {
       const saved = this.read(key);
       if (!saved) return this.shippingMode();
-      const input: CheckoutInput = JSON.parse(saved.fingerprint);
+      const { separateBilling, ...input }: RetainedInput = JSON.parse(saved.fingerprint);
       const lookup = saved.checkoutId
         ? this.http.get<CheckoutView>(`${this.baseUrl}checkout/${saved.checkoutId}`, this.checkoutOptions())
         : this.resolve(saved).pipe(
@@ -53,6 +62,7 @@ export class CheckoutService {
         this.requireCurrent(key, saved);
         if (!view) return this.shippingMode();
         this.saveResponse(key, saved, view);
+        if (separateBilling) input.billToAddress = view.billToAddress;
         if (view.state === 'Cancelled') return this.shippingMode();
         if (view.state === 'PaymentVerified') void this.finishVerified(view.id).catch(() => { });
         return of<DeliveryPlan>({ kind: 'saved', input, view });
@@ -91,6 +101,7 @@ export class CheckoutService {
     })).sort((x, y) => x.productId - y.productId || (x.productVariantId ?? 0) - (y.productVariantId ?? 0));
     return {
       ...(input.shippingQuote ? { shippingQuote: input.shippingQuote } : {}),
+      ...(input.billToAddress && !sameBilling(a, input.billToAddress) ? { billToAddress: destination(input.billToAddress) } : {}),
       basketId: input.basketId.trim(), deliveryMethodId: input.deliveryMethodId,
       shipToAddress: {
         firstName: a.firstName.trim(), lastName: a.lastName.trim(), street: a.street.trim(),
@@ -123,7 +134,7 @@ export class CheckoutService {
   prepareCheckout(input: CheckoutInput, separateFrom?: CheckoutView | null, origin?: string, profile?: PaymentProfile): Observable<CheckoutView> {
     return from(this.storageKey()).pipe(switchMap(key => {
       const normalized = this.normalize(input);
-      const fingerprint = JSON.stringify(normalized);
+      const fingerprint = retained(normalized);
       const saved = this.read(key);
       if (separateFrom && saved?.checkoutId === separateFrom.id) {
         const quote = normalized.shippingQuote;
@@ -137,7 +148,9 @@ export class CheckoutService {
       if (separateFrom && (!saved || saved.fingerprint !== fingerprint)) {
         throw { error: { code: 'checkout_input_changed' } };
       }
-      if (saved && JSON.stringify(this.normalize(JSON.parse(saved.fingerprint))) !== fingerprint) {
+      if (saved && (JSON.parse(saved.fingerprint).separateBilling
+        ? saved.fingerprint !== fingerprint
+        : JSON.stringify(this.normalize(JSON.parse(saved.fingerprint))) !== fingerprint)) {
         if (saved.checkoutId) throw { error: { code: 'checkout_input_changed' } };
         return this.resolveBeforeChange(key, saved, normalized, origin, profile);
       }
@@ -173,7 +186,7 @@ export class CheckoutService {
         if (input.shippingQuote && requestKey !== input.shippingQuote.requestKey) {
           throw { error: { code: 'checkout_outcome_uncertain' } };
         }
-        const replacement = {requestKey, fingerprint: JSON.stringify(input), checkoutId: null};
+        const replacement = {requestKey, fingerprint: retained(input), checkoutId: null};
         return this.startOrResume(key, replacement, input, origin, profile).pipe(tap({error: error => {
           // The original start may have committed between lookup and submit.
           // Keep its exact input recoverable without overwriting another tab's newer status.
@@ -201,6 +214,11 @@ export class CheckoutService {
   }
 
   private resolve(saved: SavedCheckout) {
+    if (JSON.parse(saved.fingerprint).separateBilling) {
+      if (!/^[a-f0-9-]{36}$/i.test(saved.requestKey)) throw new Error('Invalid request identity');
+      return this.http.get<{found: boolean; checkout?: CheckoutView | null}>(
+        this.baseUrl + 'checkout/by-request/' + saved.requestKey, this.checkoutOptions());
+    }
     const request = this.request(JSON.parse(saved.fingerprint), saved.requestKey);
     return this.http.post<{found: boolean; checkout?: CheckoutView | null}>(
       `${request.url}/resolve`, request.body, this.checkoutOptions());
@@ -216,7 +234,11 @@ export class CheckoutService {
       ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${identity.checkoutId}/resume`, {}, this.checkoutOptions(origin))
       : this.http.post<CheckoutView>(startUrl, request.body, this.checkoutOptions(origin));
     return result.pipe(tap({
-      next: view => this.saveResponse(key, identity, view),
+      next: view => {
+        this.saveResponse(key, identity, view);
+        if (input.billToAddress && !sameBilling(input.billToAddress, view.billToAddress))
+          throw { error: { code: 'shipping_terms_mismatch' }, savedCheckout: view };
+      },
       error: error => {
         // Only a definitive rejection before the first claim can retire this exact draft.
         const rejected = input.shippingQuote
@@ -239,9 +261,9 @@ export class CheckoutService {
   }
 
   private checkTerms(saved: SavedCheckout, view: CheckoutView): void {
-    const input: CheckoutInput = JSON.parse(saved.fingerprint);
+    const input: RetainedInput = JSON.parse(saved.fingerprint);
     const quote = input.shippingQuote;
-    if (quote?.id !== (view.shippingQuoteId ?? undefined) || (quote &&
+    if (!!input.separateBilling !== !!view.billToAddress || quote?.id !== (view.shippingQuoteId ?? undefined) || (quote &&
         (quote.subtotal !== view.subtotal || quote.shipping !== view.shipping ||
          quote.total !== view.total || quote.currency !== view.currency ||
         (quote.totalMinor != null && quote.totalMinor !== view.totalMinor) ||
@@ -298,6 +320,8 @@ export class CheckoutService {
       const saved = this.read(key);
       if (expectedId && saved?.checkoutId !== expectedId) throw { error: { code: 'checkout_input_changed' } };
       if (!saved) return of(null);
+      if (!saved.checkoutId && JSON.parse(saved.fingerprint).separateBilling)
+        return this.deliveryPlan().pipe(map(plan => plan.kind === 'saved' ? plan.view : null));
       return this.startOrResume(key, saved, JSON.parse(saved.fingerprint));
     }));
   }

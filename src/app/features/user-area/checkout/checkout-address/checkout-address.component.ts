@@ -27,6 +27,7 @@ export class CheckoutAddressComponent implements OnDestroy {
 
   // The whole checkout form node, passed down from the parent.
   checkoutForm = input.required<CheckoutForm>();
+  readonly billingValid = input(true);
 
   destroy$ = new Subject<void>();
 

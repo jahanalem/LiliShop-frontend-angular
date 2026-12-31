@@ -4,6 +4,9 @@
     [items]="reviewItems()">
 </app-basket-summary>
 }
+@if (shipping.input()?.shipToAddress; as address) {
+  <app-address-review [delivery]="address" [billing]="shipping.input()?.billToAddress" />
+}
 <div class="action-buttons">
   <button mat-stroked-button color="primary" cdkStepperPrevious>
     <mat-icon>arrow_back</mat-icon> {{ TranslationKeys.Checkout.BackToDelivery | translate }}

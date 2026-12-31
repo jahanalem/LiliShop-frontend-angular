@@ -11,6 +11,8 @@ import { BasketService } from 'src/app/core/services/basket.service';
 import { IBasket, IBasketItem, IBasketTotals } from 'src/app/shared/models/basket';
 import { TranslatePipe } from 'src/app/core/i18n/translate.pipe';
 import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { GuestApi, guestHost } from '../checkout/guest/guest-api';
 
 @Component({
     selector: 'app-basket',
@@ -25,6 +27,14 @@ export class BasketComponent implements OnInit {
   protected readonly TranslationKeys = TranslationKeys;
 
   private basketService = inject(BasketService);
+  readonly guest = signal(false);
+
+  constructor() {
+    if (guestHost()) inject(GuestApi).inspect().pipe(takeUntilDestroyed()).subscribe({
+      next: s => this.guest.set(guestHost() && (s.canStart === true || !!s.csrf)),
+      error: () => this.guest.set(false)
+    });
+  }
 
   basket = signal<IBasket | null>(null);
   basketTotals = signal<IBasketTotals | null>(null);

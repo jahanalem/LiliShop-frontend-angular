@@ -31,11 +31,12 @@
     </div>
   </div>
 
+  <ng-content />
   <div class="action-buttons">
     <button mat-stroked-button routerLink="/basket" color="primary">
       <mat-icon>arrow_back</mat-icon> {{ TranslationKeys.Checkout.BackToBasket | translate }}
     </button>
-    <button mat-raised-button color="accent" [disabled]="checkoutForm().address().invalid()" cdkStepperNext>
+    <button mat-raised-button color="accent" [disabled]="checkoutForm().address().invalid() || !billingValid()" cdkStepperNext>
       {{ TranslationKeys.Checkout.GoToDelivery | translate }} <mat-icon>arrow_forward</mat-icon>
     </button>
   </div>

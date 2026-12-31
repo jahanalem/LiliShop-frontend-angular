@@ -19,6 +19,9 @@
       <button mat-raised-button color="accent" routerLink="/checkout">
         {{ TranslationKeys.Basket.ProceedToCheckout | translate }} <mat-icon>arrow_forward</mat-icon>
       </button>
+      @if (guest()) {
+        <button mat-stroked-button routerLink="/guest-checkout">{{ TranslationKeys.Checkout.Guest.Title | translate }}</button>
+      }
     </div>
   </div>
 }
@@ -28,6 +31,9 @@
       <mat-card-content>
         <mat-icon>warning</mat-icon>
         {{ TranslationKeys.Basket.Empty | translate }}
+        @if (guest()) {
+          <button mat-stroked-button routerLink="/guest-checkout">{{ TranslationKeys.Checkout.Guest.Title | translate }}</button>
+        }
       </mat-card-content>
     </mat-card>
   </div>

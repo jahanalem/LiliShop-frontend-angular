@@ -12,6 +12,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, computed, DOCUMENT, 
 import { Router } from '@angular/router';
 import { lastValueFrom, Subscription, timer, exhaustMap, take, filter, timeout, switchMap, map, of, tap, takeUntil, Subject } from 'rxjs';
 import { CheckoutView, PaymentProfile } from 'src/app/shared/models/checkout';
+import { sameBilling } from 'src/app/shared/models/purchase-address';
 import { CheckoutShipping } from '../checkout-shipping';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { canUseStripe, forgetReturn, getStripeInstance, rememberReturn } from 'src/app/core/helpers/stripe-utils';
@@ -135,6 +136,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       this.checkout.set(null);
       this.statusMessage.set('');
       this.availability.set('unavailable');
+      this.shipping.billing.set(null);
       this.shipping.reloadPlan();
       void this.router.navigate(['/orders'], { replaceUrl: true });
     });
@@ -498,6 +500,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       if (this.destroyed || this.submissionBlocked()) return;
       const view = confirmation.checkout;
       if (view.id !== prepared.id || view.attemptId !== prepared.attemptId ||
+          !sameBilling(selected.billToAddress, view.billToAddress) ||
           view.paymentProfile !== prepared.paymentProfile ||
           (form && cardTerms(selected, view, this.offeredProfile())?.key !== form.terms.key)) {
         this.failForm();

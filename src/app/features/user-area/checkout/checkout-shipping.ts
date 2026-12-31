@@ -5,6 +5,7 @@ import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { validSummary } from 'src/app/shared/models/financial-summary';
 import { IAddress } from 'src/app/shared/models/address';
+import { destination, sameBilling, validAddress } from 'src/app/shared/models/purchase-address';
 import { IBasket } from 'src/app/shared/models/basket';
 import { CheckoutInput, CheckoutView, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
@@ -17,14 +18,6 @@ const loading: QuoteState = { kind: 'loading' };
 const unavailable: QuoteState = { kind: 'unavailable' };
 const expired: QuoteState = { kind: 'expired' };
 
-function destination(address: IAddress) {
-  return {
-    firstName: address.firstName.trim(), lastName: address.lastName.trim(), street: address.street.trim(),
-    city: address.city.trim(), state: address.state.trim(), zipCode: address.zipCode.trim(),
-    countryCode: normalizeDeliveryCountryCode(address.countryCode),
-  };
-}
-
 function cartLines(basket: IBasket) {
   return basket.items.map(item => ({
     productId: item.id, productVariantId: item.productVariantId ?? undefined, quantity: item.quantity,
@@ -32,7 +25,7 @@ function cartLines(basket: IBasket) {
 }
 
 // Read the legacy decimal JSON boundary as cents without floating point multiplication or rounding.
-function cents(value: number): number {
+export function cents(value: number): number {
   const match = typeof value === 'number' && /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
   if (!match) return NaN;
   const amount = Number(match[1] + (match[2] ?? '').padEnd(2, '0'));
@@ -40,7 +33,7 @@ function cents(value: number): number {
 }
 
 // Implicit and explicit selections can resolve to one variant. Match every unit once.
-function matchesLines(quote: ShippingQuoteView, input: CheckoutInput['lines']): boolean {
+export function matchesLines(quote: ShippingQuoteView, input: CheckoutInput['lines']): boolean {
   if (!Array.isArray(quote.lines) || !quote.lines.length) return false;
   if (quote.financial != null || quote.financialHash != null) {
     if (!quote.financial || !quote.financialHash || !/^[A-F0-9]{64}$/.test(quote.financialHash)
@@ -74,6 +67,8 @@ export class CheckoutShipping {
   private readonly selected = signal<ShippingQuoteView | null>(null);
   private readonly plan = signal<DeliveryPlan | { kind: 'loading' }>({ kind: 'loading' });
   readonly address = signal<IAddress | null>(null);
+  readonly billing = signal<IAddress | null>(null);
+  readonly billingValid = computed(() => !this.billing() || validAddress(this.billing()!));
   readonly visited = signal(false);
   readonly unsupportedDestination = computed(() => this.mode() === 'quoted'
     && normalizeDeliveryCountryCode(this.address()?.countryCode) !== 'DE');
@@ -109,6 +104,7 @@ export class CheckoutShipping {
       )),
       takeUntilDestroyed(),
     ).subscribe(plan => {
+      if (plan.kind === 'saved') this.billing.set(plan.input.billToAddress ?? null);
       this.plan.set(plan);
       // Delivery and Payment share one owner-scoped lookup, including after cancellation.
       if (plan.kind === 'saved') this.restored.next(plan.view);
@@ -120,11 +116,12 @@ export class CheckoutShipping {
     if (!this.visited() || this.mode() !== 'quoted') return null;
     const basket = this.basket();
     const address = this.address();
-    if (!basket?.id || !basket.items.length || !address) return null;
+    if (!basket?.id || !basket.items.length || !address || !this.billingValid()) return null;
     const shipToAddress = destination(address);
     if (this.unsupportedDestination() || Object.values(shipToAddress).some(value => !value)) return null;
 
     const input: ShippingQuoteInput = {
+      ...(this.billing() && !sameBilling(address, this.billing()) ? { billToAddress: destination(this.billing()!) } : {}),
       shipToAddress, service: 'standard', basketId: basket.id, lines: cartLines(basket),
     };
     return { input, revision: JSON.stringify([input, basket.items.map(item => item.price)]) };
@@ -174,6 +171,7 @@ export class CheckoutShipping {
     const quote = this.offer();
     const input = this.request()?.input;
     return quote && this.selected() === quote && input ? {
+      ...(input.billToAddress ? { billToAddress: input.billToAddress } : {}),
       basketId: input.basketId, lines: input.lines, shipToAddress: input.shipToAddress,
       deliveryMethodId: quote.deliveryMethodId, shippingQuote: quote,
     } : null;
@@ -191,6 +189,7 @@ export class CheckoutShipping {
 
   private matches(input: CheckoutInput, basket: IBasket, address: IAddress): boolean {
     return input.basketId === basket.id && JSON.stringify(destination(input.shipToAddress)) === JSON.stringify(destination(address))
+      && sameBilling(input.billToAddress, sameBilling(address, this.billing()) ? null : this.billing())
       && JSON.stringify(input.lines) === JSON.stringify(cartLines(basket));
   }
 
@@ -221,6 +220,7 @@ export class CheckoutShipping {
 
     this.selected.set(null);
     this.separateFrom.set(saved.view);
+    this.billing.set(null);
     this.plan.set({ kind: 'quoted' });
     this.restored.next(null);
   }

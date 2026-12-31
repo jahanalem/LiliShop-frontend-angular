@@ -1,6 +1,7 @@
 import { FinancialSummary } from './financial-summary';
 import { IAddress } from './address';
 export interface CheckoutInput {
+  billToAddress?: IAddress;
   shippingQuote?: ShippingQuoteView;
   basketId: string;
   deliveryMethodId: number;
@@ -8,6 +9,7 @@ export interface CheckoutInput {
   lines: {productId: number; productVariantId?: number; quantity: number}[];
 }
 export interface ShippingQuoteInput {
+  billToAddress?: IAddress;
   shipToAddress: IAddress;
   service: 'standard';
   basketId: string;
@@ -43,6 +45,7 @@ export type DeliveryPlan =
 export type PaymentProfile = 'apple-v1' | 'google-v1' | 'both-v1' | 'paypal-v1';
 
 export interface CheckoutView {
+  billToAddress?: IAddress;
   paymentProfile?: PaymentProfile;
   totalMinor?: number;
   financialHash?: string | null;

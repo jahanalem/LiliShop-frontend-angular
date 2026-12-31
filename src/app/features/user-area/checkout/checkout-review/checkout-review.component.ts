@@ -1,4 +1,5 @@
 import { CheckoutShipping } from '../checkout-shipping';
+import { AddressReviewComponent } from '../purchase-address.component';
 import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service';
 import { BasketSummaryComponent } from 'src/app/shared/components/basket-summary/basket-summary.component';
 import { MatButtonModule } from '@angular/material/button';
@@ -24,7 +25,7 @@ import { TranslationService } from 'src/app/core/i18n/translation.service';
     styleUrls: ['./checkout-review.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: true,
-    imports: [TranslatePipe, BasketSummaryComponent, MatButtonModule, MatIconModule, CdkStepperModule]
+    imports: [TranslatePipe, BasketSummaryComponent, MatButtonModule, MatIconModule, CdkStepperModule, AddressReviewComponent]
 })
 export class CheckoutReviewComponent implements OnInit, OnDestroy {
   readonly shopCurrency = inject(ShopCurrencyService);

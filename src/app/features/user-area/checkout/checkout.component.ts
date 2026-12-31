@@ -13,6 +13,7 @@ import { IBasketTotals } from 'src/app/shared/models/basket';
 import { MatStepperModule } from '@angular/material/stepper';
 
 import { CheckoutShipping } from './checkout-shipping';
+import { PurchaseAddressComponent } from './purchase-address.component';
 import { CheckoutAddressComponent } from './checkout-address/checkout-address.component';
 import { CheckoutDeliveryComponent } from './checkout-delivery/checkout-delivery.component';
 import { CheckoutReviewComponent } from './checkout-review/checkout-review.component';
@@ -43,7 +44,7 @@ export interface CheckoutData {
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
   providers: [CheckoutShipping],
-  imports: [TranslatePipe, MatStepperModule, CheckoutAddressComponent, CheckoutDeliveryComponent, CheckoutReviewComponent, CheckoutPaymentComponent, OrderTotalsComponent, MatCardModule, MatButtonModule]
+  imports: [TranslatePipe, MatStepperModule, CheckoutAddressComponent, CheckoutDeliveryComponent, CheckoutReviewComponent, CheckoutPaymentComponent, OrderTotalsComponent, MatCardModule, MatButtonModule, PurchaseAddressComponent]
 })
 export class CheckoutComponent implements OnInit {
   readonly shopCurrency = inject(ShopCurrencyService);

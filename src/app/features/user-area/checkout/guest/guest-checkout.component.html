@@ -1,0 +1,107 @@
+<section class="guest" [attr.aria-busy]="busy()">
+  <h1>{{ guest.Title | translate }}</h1>
+  @if (problem()) { <p role="alert">{{ problem() | translate }}</p> }
+  @if (busy()) { <p role="status">{{ text.Payment.Checking | translate }}</p> }
+  @if (session(); as s) {
+    @if (checkout(); as view) {
+      <p role="status">{{ status() | translate }}</p>
+      <app-order-totals [subtotal]="view.subtotal" [shippingPrice]="view.shipping" [currency]="view.currency"
+        [financial]="view.financial" [total]="view.total" />
+      @if (view.state === 'Ready' || view.state === 'Preparing') {
+        <label><input type="checkbox" [checked]="consent()" [disabled]="busy() || blocked()"
+          (change)="consent.set(!consent())">{{ guest.Consent | translate }}</label>
+        <button mat-flat-button type="button" [disabled]="busy() || blocked() || !consent()" (click)="continue()">{{ guest.Retry | translate }}</button>
+      }
+      @if (view.state === 'Ready' || view.state === 'Preparing' || view.state === 'Expired') {
+        <button mat-stroked-button type="button" [disabled]="busy() || blocked()" (click)="cancel()">{{ guest.Cancel | translate }}</button>
+      }
+    } @else if (!s.canStart && !s.accepted) {
+      <p role="status">{{ guest.Paused | translate }}</p>
+    } @else if (!s.csrf && s.canStart) {
+      <button mat-flat-button type="button" [disabled]="busy()" (click)="begin()">{{ guest.Begin | translate }}</button>
+    } @else if (basket(); as cart) {
+      <mat-stepper orientation="vertical" [linear]="true">
+        <mat-step [label]="guest.Selections | translate" [completed]="!!cart.lines.length">
+          <p>{{ guest.Keep | translate }}</p>
+          @if (copies().length) {
+            <ul>@for (item of copies(); track $index) { <li><bdi>{{ label(item) }}</bdi> × {{ item.quantity }}</li> }</ul>
+            <button type="button" mat-stroked-button data-cy="copy" [disabled]="busy() || blocked()" (click)="replace()">{{ guest.Replace | translate }}</button>
+          }
+          @if (cart.lines.length) {
+            <h2>{{ guest.Selections | translate }}</h2>
+            <ul>@for (line of cart.lines; track $index) { <li><bdi>{{ label(line) }}</bdi> × {{ line.quantity }}</li> }</ul>
+            <button type="button" mat-flat-button matStepperNext [disabled]="busy() || blocked()">{{ guest.Contact | translate }}</button>
+          } @else { <a mat-button routerLink="/shop">{{ 'Basket.ContinueShopping' | translate }}</a> }
+        </mat-step>
+        <mat-step [label]="guest.Contact | translate" [completed]="s.verified && !editing()">
+          <fieldset [disabled]="busy() || blocked()">
+            @if (s.verified && !editing()) {
+              <bdi>{{ s.email }}</bdi>
+              <button type="button" mat-button (click)="edit()">{{ guest.Edit | translate }}</button>
+              <button type="button" mat-flat-button matStepperNext>{{ text.StepAddress | translate }}</button>
+            } @else {
+              <label>{{ guest.Email | translate }}
+                <input type="email" required maxlength="254" autocomplete="off" dir="ltr" #contact
+                  [value]="email()" (input)="email.set(contact.value); edit()">
+              </label>
+              <button type="button" mat-stroked-button [disabled]="!email().trim() || !contact.validity.valid" (click)="send()">{{ guest.Send | translate }}</button>
+              @if (s.challenged && !editing()) {
+                <label>{{ guest.Code | translate }}
+                  <input inputmode="numeric" type="password" maxlength="8" autocomplete="off" dir="ltr" #challenge
+                    [value]="code()" (input)="code.set(challenge.value)">
+                </label>
+                <button type="button" mat-flat-button [disabled]="code().length !== 8" (click)="verify()">{{ guest.Contact | translate }}</button>
+              }
+            }
+          </fieldset>
+        </mat-step>
+        <mat-step [label]="text.StepAddress | translate" [completed]="!!quote()">
+          <app-purchase-address [address]="shipping()" [locked]="busy() || blocked()"
+            (addressChange)="invalidate(); shipping.set($event)" />
+          <app-purchase-address [billing]="true" [address]="billing()" [locked]="busy() || blocked()"
+            (addressChange)="invalidate(); billing.set($event)" />
+          <button type="button" mat-stroked-button data-cy="quote" [disabled]="!canQuote() || busy() || blocked()" (click)="price()">
+            {{ guest.Quote | translate }}
+          </button>
+          @if (quote(); as offer) {
+            <p>{{ text.ShippingQuote.StandardDelivery | translate }} · <bdi>{{ offer.shipping | money:offer.currency }}</bdi></p>
+            <button type="button" mat-flat-button matStepperNext>{{ text.GoToReview | translate }}</button>
+          }
+        </mat-step>
+        <mat-step [label]="text.StepReview | translate">
+          @if (quote(); as q) {
+            <bdi>{{ s.email }}</bdi>
+            @if (shipping(); as delivery) { <app-address-review [delivery]="delivery" [billing]="billing()" /> }
+            <h2>{{ text.ShippingQuote.StandardDelivery | translate }}</h2>
+            <ul>
+              @for (line of q.lines; track line.variantId) {
+                <li><bdi>{{ label({productId:line.productId,productVariantId:line.variantId,quantity:line.quantity}) }}</bdi>
+                  · {{ line.quantity }} × <bdi>{{ line.unitPriceMinor/100 | money:q.currency }}</bdi>
+                  <small>{{ guest.Variant | translate }} <bdi>#{{ line.productId }} / #{{ line.variantId }}</bdi></small></li>
+              }
+            </ul>
+            <app-order-totals [subtotal]="q.subtotal" [shippingPrice]="q.shipping" [currency]="q.currency"
+              [financial]="q.financial" [total]="q.total" />
+            <label><input type="checkbox" data-cy="consent" [disabled]="busy() || blocked()"
+              [checked]="consent()" (change)="consent.set(!consent())">{{ guest.Consent | translate }}</label>
+            <button type="button" mat-flat-button data-cy="accept" [disabled]="busy() || blocked() || !canQuote() || !consent()" (click)="submit()">
+              {{ text.SubmitOrder | translate }}
+            </button>
+          } @else {
+            <button mat-stroked-button type="button" matStepperPrevious>{{ text.BackToAddress | translate }}</button>
+          }
+        </mat-step>
+      </mat-stepper>
+    }
+    @if (s.csrf) {
+      <p>{{ guest.Protection | translate }}</p>
+      <button mat-stroked-button type="button" [disabled]="busy()" (click)="end()">{{ guest.End | translate }}</button>
+    }
+  }
+  <nav>
+    <a mat-button routerLink="/basket">{{ text.BackToBasket | translate }}</a>
+    @if ((problem() && problem() !== guest.Anonymous) || session()?.csrf) {
+      <button mat-button type="button" [disabled]="busy()" (click)="refresh()">{{ guest.Check | translate }}</button>
+    }
+  </nav>
+</section>
