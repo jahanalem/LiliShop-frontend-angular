@@ -38,7 +38,7 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
 
   it.each([null,'Customer','Administrator'])('blocks every operations route for %s',async role=>{
     configure(role);const h=await RouterTestingHarness.create();
-    for(const path of ['checkouts','inbox','mail','controls','audit','orders/1','dispatch','finance','corrections']){
+    for(const path of ['checkouts','inbox','mail','controls','audit','orders/1','dispatch','finance','corrections','refunds']){
       await h.navigateByUrl('/admin/operations/'+path);
       expect(TestBed.inject(Router).url).not.toContain('/admin/operations');
     }

@@ -14,7 +14,11 @@ import { MoneyPipe } from '../../pipes/money.pipe';
       · {{t('DEffective')}} <bdi>{{doc.effectiveDate}}</bdi></p>
     <p>{{t('FReason')}} · <bdi>{{doc.reason}}</bdi></p>
     @if (doc.cashState==='Reserved') { <p>{{t('FProgress')}}</p> }
-    @if (doc.cashState==='Succeeded') { <p>{{t('FSuccess')}} · {{t('FSucceeded')}}</p> }
+    @if (doc.cashState==='Succeeded') { <p>{{t('RefundConfirmed')}} · {{t('RefundBank')}}</p> }
+    @if (doc.cashState==='Uncertain' || doc.cashState==='Review') {
+      <p class="attention">{{t('RefundChecking')}}</p>
+    }
+    @if (doc.cashState==='Processing') { <p>{{t('RefundProcessing')}}</p> }
     @if (doc.cashState==='NoCash') { <p>{{t('FNoCash')}}</p> }
     <strong>{{t('FGross')}} <bdi>{{doc.grossMinor/100 | money:doc.currency}}</bdi></strong>
     @for (r of doc.rates; track r.rateBps) {

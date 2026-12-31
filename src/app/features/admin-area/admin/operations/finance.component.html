@@ -10,6 +10,7 @@
     <div class="actions">
       <button mat-button (click)="queue()">{{t('RBack')}}</button>
       <button mat-button (click)="review(v.orderId)">{{t('RRefresh')}}</button>
+      <a mat-button routerLink="/admin/operations/refunds" [queryParams]="{order:v.orderId}">{{t('RefundTitle')}}</a>
       <a mat-button routerLink="/admin/operations/corrections" [queryParams]="{order:v.orderId}">{{t('DTitle')}}</a>
     </div>
     <h2>{{t('ROrder')}} #{{v.orderId}} · {{t('Invoice')}} <bdi>{{v.invoiceNumber ?? t('FAwaitOriginal')}}</bdi></h2>

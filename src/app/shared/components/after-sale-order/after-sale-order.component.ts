@@ -58,7 +58,7 @@ import { operationsText } from 'src/app/core/i18n/operations-text';
               @for (line of item.items; track line.orderItemId) {
                 <span>#{{ line.orderItemId }} × {{ line.quantity }} @if (line.released) { · {{ t('CaseNotStopped') }} {{ line.released }} }</span>
               }
-              @if (item.remedy === 'Outstanding') { <p>{{ t('CaseDue') }}</p> }
+              @if (item.remedy === 'Outstanding') { <p>{{ t('RefundCaseNote') }}</p> }
               @if (item.messages.length > 1) {
                 <details><summary>{{ t('CaseUpdates') }}</summary>
                   @for (m of item.messages; track $index) { <p>{{ m.publishedAt | date:'medium' }} · {{ t('Case' + m.kind) }}</p> }

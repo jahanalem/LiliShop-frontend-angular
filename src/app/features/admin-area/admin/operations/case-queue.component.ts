@@ -27,7 +27,10 @@ import { OperationsDisplay, OperationsNavComponent, OperationsTextPipe } from '.
           <h2>{{ ('Case' + d.case.state) | opsText }}</h2>
           <bdi>{{ d.case.id }}</bdi>
           @if (d.case.orderId) { <a [routerLink]="['/admin/operations/orders', d.case.orderId]">{{ 'Order' | opsText }} #{{ d.case.orderId }}</a> }
-          @if (d.case.remedy === 'Outstanding') { <p>{{ 'CaseDue' | opsText }}</p>
+          @if (d.case.remedy === 'Outstanding') { <p>{{ 'RefundCaseNote' | opsText }}</p>
+            @if (d.case.orderId) {
+              <a mat-stroked-button routerLink="/admin/operations/refunds" [queryParams]="{order:d.case.orderId}">{{ 'RefundTitle' | opsText }}</a>
+            }
             @if (d.case.state==='Cancelled') {
               <a mat-stroked-button routerLink="/admin/operations/warehouse" [queryParams]="{case:d.case.id}">{{ 'WWarehouse' | opsText }}</a>
             } }
@@ -54,7 +57,7 @@ import { OperationsDisplay, OperationsNavComponent, OperationsTextPipe } from '.
           <bdi>{{ row.id }}</bdi>
           @if (row.orderId) { <span>{{ 'Order' | opsText }} #{{ row.orderId }}</span> }
           <bdi>{{ time(row.receivedAt) }} UTC</bdi>
-          @if (row.remedy === 'Outstanding') { <strong>{{ 'CaseDue' | opsText }}</strong> }
+          @if (row.remedy === 'Outstanding') { <strong>{{ 'RefundCaseNote' | opsText }}</strong> }
         </div>
       } @empty { @if (!busy() && !error()) { <p>{{ 'CaseEmpty' | opsText }}</p> } }
       @if (more()) {

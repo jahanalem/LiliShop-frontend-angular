@@ -1,8 +1,6 @@
-import { Component, inject, Input, OnChanges, signal } from '@angular/core';
+import { Component, Input, OnChanges, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { TranslationService } from 'src/app/core/i18n/translation.service';
-import { operationsText } from 'src/app/core/i18n/operations-text';
-import { FinanceService } from 'src/app/core/services/finance.service';
+import { OrderRefundsComponent } from './order-refunds.component';
 import { Subscription } from 'rxjs';
 import { ReturnOrder } from 'src/app/core/services/returns.service';
 import { DeclarationComponent } from './declaration.component';
@@ -10,9 +8,9 @@ import { ReturnDetailComponent } from './return-detail.component';
 import { ReturnDisplay } from './return-display';
 
 @Component({
-  selector:'app-order-returns', standalone:true, imports:[DeclarationComponent, ReturnDetailComponent],
+  selector:'app-order-returns', standalone:true, imports:[DeclarationComponent, ReturnDetailComponent, OrderRefundsComponent],
   styleUrls:['./returns.scss'], template:`
-    @if (reserved()) { <p class="attention" role="status">{{reservationText()}}</p> }
+    <app-order-refunds [orderId]="orderId" />
     @if (data(); as view) {
       @if (api.policy()?.enabled || view.cases.length) {
         @for (l of view.balances; track key(l)) {
@@ -31,19 +29,9 @@ import { ReturnDisplay } from './return-display';
 export class OrderReturnsComponent extends ReturnDisplay implements OnChanges {
   @Input({required:true}) orderId!:number;
   readonly data = signal<ReturnOrder|null>(null);
-  private readonly labels = inject(TranslationService);
-  reservationText() { return operationsText(this.labels,'FProgress'); }
-  private readonly finance = inject(FinanceService);
-  private progress?:Subscription;
-  readonly reserved = signal(false);
   private request?:Subscription;
   ngOnChanges() { this.data.set(null); this.load(); }
   load() {
-    this.progress?.unsubscribe();
-    this.reserved.set(false);
-    this.progress = this.finance.progress(this.orderId).pipe(takeUntilDestroyed(this.destroy)).subscribe({
-      next: result => this.reserved.set(result?.hasOutstandingReservation === true), error: () => this.reserved.set(false)
-    });
     this.request?.unsubscribe();
     this.error.set('');
     this.request = this.api.order(this.orderId).pipe(takeUntilDestroyed(this.destroy)).subscribe({

@@ -1,0 +1,163 @@
+<app-ops-nav />
+<h1>{{t('RefundTitle')}}</h1>
+<p>{{t('RefundIntro')}}</p>
+@if (saved()) { <p role="status">{{t(saved())}}</p> }
+@if (error()) { <p role="alert" class="attention">{{t(error())}}</p> }
+@if (busy()) { <p role="status">{{t('Loading')}}</p> }
+@if (retry) {
+  <button mat-flat-button [disabled]="busy()" (click)="send()">{{t('FRetry')}}</button>
+}
+<fieldset [disabled]="busy()">
+  <div class="actions">
+    @if (order) {
+      <button mat-button (click)="open(0)">{{t('RBack')}}</button>
+      <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order}">{{t('FTitle')}}</a>
+      <a mat-button routerLink="/admin/operations/corrections" [queryParams]="{order}">{{t('DTitle')}}</a>
+    }
+    <button mat-button (click)="open(order)">{{t('RRefresh')}}</button>
+  </div>
+  @if (desk() ?? queue(); as controls) {
+    @if (!controls.submission) { <p class="attention">{{t('RefundSubmissionPaused')}}</p> }
+    @if (!controls.reconciliation) { <p class="attention">{{t('RefundChecksPaused')}}</p> }
+  }
+  @if (queue(); as q) {
+    <section class="panel">
+      <h2>{{t('RefundHealth')}}</h2>
+      <dl class="metrics">
+        <div><dt>{{t('RefundQueued')}}</dt><dd>{{q.queued}}</dd></div>
+        <div><dt>{{t('RefundReview')}}</dt><dd>{{q.attention}}</dd></div>
+        <div><dt>{{t('RefundUnmatched')}}</dt><dd>{{q.unmatched}}</dd></div>
+      </dl>
+      <p>{{t('RefundScan')}} · <bdi>{{time(q.lastScan)}} UTC</bdi></p>
+      @if (q.scanIssue) { <p class="attention">{{t('RefundScan')}} · <bdi>{{q.scanIssue}}</bdi></p> }
+      @for (finding of q.findings; track finding.id) {
+        <div class="summary">
+          <strong>{{t('RefundUnmatched')}} #{{finding.id}} · <bdi>{{finding.reference}}</bdi></strong>
+          <small>{{providerStatus(finding.outcome)}} · <bdi>{{time(finding.observedAt)}} UTC</bdi></small>
+        </div>
+      }
+      @if (q.attention || q.unmatched) { <p class="attention">{{t('RefundInvestigate')}}</p> }
+    </section>
+    <div class="actions">
+      <label>{{t('ROrder')}}<input type="number" min="1" [(ngModel)]="search" /></label>
+      <button mat-stroked-button [disabled]="!search || search<1" (click)="open(search)">{{t('FOpen')}}</button>
+    </div>
+    @for (r of q.rows; track $index) {
+      <article>
+        <strong>{{t('ROrder')}} #{{r.orderId}} · <bdi>{{r.reference}}</bdi></strong>
+        <p>{{status(r.state)}}</p>
+        @if (r.due) { <p>{{t('RefundDue')}} · <bdi>{{time(r.due)}} UTC</bdi></p> }
+        @if (r.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{r.issue}}</bdi></p> }
+        <button mat-button (click)="open(r.orderId)">{{t('FOpen')}}</button>
+      </article>
+    } @empty { <p>{{t('NoMatches')}}</p> }
+    <div class="actions">
+      <button mat-button [disabled]="!page" (click)="open(0,page-1)">{{t('FPrevious')}}</button>
+      <button mat-button [disabled]="q.rows.length!==40 && q.findings?.length!==40" (click)="open(0,page+1)">{{t('FNext')}}</button>
+    </div>
+  }
+  @if (desk(); as v) {
+    <h2>{{t('ROrder')}} #{{order}}</h2>
+    @if (v.repayBy) { <p class="attention">{{t('RRepayBy')}} · <bdi>{{v.repayBy}}</bdi></p> }
+    @if (v.issue || v.rawRemainingMinor<0) {
+      <p role="alert" class="attention">{{t('RefundInvestigate')}} <bdi>{{v.issue}}</bdi></p>
+    }
+    <section class="panel">
+      <h3>{{t('FCash')}}</h3>
+      <dl class="metrics">
+        @for (m of [['FCaptured',v.capturedMinor],['FSuccess',v.successfulMinor],['FHeld',v.heldMinor],
+          ['FExternal',v.externalMinor],['FRaw',v.rawRemainingMinor]]; track $index) {
+          <div><dt>{{t(''+m[0])}}</dt><dd><bdi>{{m[1]==null ? t('Unavailable') : ((+m[1])/100 | money:'eur')}}</bdi></dd></div>
+        }
+      </dl>
+      <button mat-stroked-button data-cy="Reconcile" [disabled]="!!selection || !allowed('Reconcile',null)"
+        (click)="choose('Reconcile',null)">{{t('RefundReconcile')}}</button>
+    </section>
+    @for (item of v.adjustments; track item.id) {
+      <article>
+        <h3><bdi>{{item.reference}}</bdi> · <bdi>{{item.cashMinor/100 | money:'eur'}}</bdi></h3>
+        <p>{{t('FCash')}} · {{status(item.cashState)}} · {{t('FDocument')}} · {{document(item.documentState)}}</p>
+        @for (attempt of item.attempts; track attempt.id) {
+          <ng-container *ngTemplateOutlet="evidence; context:{$implicit:attempt}" />
+        }
+        <div class="actions">
+          @for (a of actions; track a) {
+            @if (allowed(a,item)) {
+              <button mat-stroked-button [attr.data-cy]="a" [disabled]="!!selection"
+                (click)="choose(a,item)">{{status(a)}}</button>
+            }
+          }
+        </div>
+      </article>
+    }
+    @if (v.external.length) {
+      <section class="panel">
+        <h2>{{t('RefundExternal')}}</h2>
+        <p>{{t('RefundMatchHelp')}}</p>
+        @for (attempt of v.external; track attempt.id) {
+          <ng-container *ngTemplateOutlet="evidence; context:{$implicit:attempt}" />
+        }
+      </section>
+    }
+    @if (selection; as s) {
+      <section #review tabindex="-1" class="panel" aria-labelledby="refund-confirmation">
+        <h2 id="refund-confirmation">{{status(s.action)}} · {{t('ROrder')}} #{{order}}</h2>
+        @if (s.obligation; as h) {
+          <strong><bdi>{{h.reference}}</bdi> · <bdi>{{h.cashMinor/100 | money:'eur'}}</bdi></strong>
+        }
+        <p class="attention">{{t('Refund'+s.action+'Help')}}</p>
+        <fieldset [disabled]="!!retry">
+          @if (s.action==='Match') {
+            <label>{{t('RefundExternal')}}
+              <select data-cy="external" [(ngModel)]="externalId" (ngModelChange)="verified=false">
+                <option value="" disabled>{{t('RefundSelect')}}</option>
+                @for (x of v.external; track x.id) {
+                  <option [value]="x.id">{{x.providerReference ? x.providerReference+' · ' : ''}}{{x.id}} · {{status(x.state)}} · {{x.amountMinor/100 | money:'eur'}}</option>
+                }
+              </select>
+            </label>
+            @if (selectedExternal; as x) { <ng-container *ngTemplateOutlet="evidence; context:{$implicit:x}" /> }
+          }
+          <label>{{t('RefundEvidence')}}
+            <input data-cy="reason" [(ngModel)]="reason" (ngModelChange)="verified=false" maxlength="300" required />
+          </label>
+          <label><input type="checkbox" data-cy="verified" [(ngModel)]="verified" />
+            {{t('DVerified')}}
+          </label>
+          <div class="actions">
+            <button mat-flat-button data-cy="save" [disabled]="!ready" (click)="authorize()">{{status(s.action)}}</button>
+            <button mat-button (click)="discard()">{{t('DDiscard')}}</button>
+          </div>
+        </fieldset>
+      </section>
+    }
+    <h2>{{t('RefundHistory')}}</h2>
+    @for (entry of v.history; track $index) {
+      <div class="summary">
+        <strong>{{status(entry.action)}} · <bdi>{{time(entry.at)}} UTC</bdi></strong>
+        <small>{{entry.actorId ? t('FStaff')+' '+entry.actorId : t('RefundWorker')}} · <bdi>{{entry.reason}}</bdi></small>
+      </div>
+    } @empty { <p>{{t('Empty')}}</p> }
+  }
+</fieldset>
+<ng-template #evidence let-a>
+  <div class="summary">
+    <strong>{{a.number ? t('RefundAttempt')+' '+a.number : t('RefundExternal')}} · {{status(a.state)}} ·
+      <bdi>{{a.amountMinor/100 | money:'eur'}}</bdi></strong>
+    <small><bdi>{{a.id}}</bdi></small>
+    @if (a.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{a.issue}}</bdi></p> }
+    <dl>
+      @if (a.providerReference || a.providerState) {
+        <dt>{{t('RefundProvider')}}</dt>
+        <dd><bdi>{{a.providerReference}}</bdi> @if (a.providerState) { · {{providerStatus(a.providerState)}} }</dd>
+      }
+      @if (a.firstSendAt) {
+        <dt>{{t('RefundFirst')}}</dt><dd><bdi>{{time(a.firstSendAt)}} UTC</bdi></dd>
+        <dt>{{t('RefundSends')}}</dt><dd>{{a.sendCount}}</dd>
+      }
+      @if (a.deadline) { <dt>{{t('RefundDeadline')}}</dt><dd><bdi>{{time(a.deadline)}} UTC</bdi></dd> }
+      <dt>{{t('RefundObserved')}}</dt><dd><bdi>{{time(a.observedAt)}} {{a.observedAt?'UTC':''}}</bdi></dd>
+      @if (a.nextAt) { <dt>{{t('RefundNext')}}</dt><dd><bdi>{{time(a.nextAt)}} UTC</bdi></dd> }
+    </dl>
+  </div>
+</ng-template>
