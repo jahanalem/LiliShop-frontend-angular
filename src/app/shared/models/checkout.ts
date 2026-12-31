@@ -21,6 +21,7 @@ export interface ShippingQuoteLine {
 }
 
 export interface ShippingQuoteView {
+  totalMinor?: number;
   financialHash?: string | null;
   financial?: FinancialSummary | null;
   requestKey: string;
@@ -40,6 +41,8 @@ export type DeliveryPlan =
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
 export interface CheckoutView {
+  totalMinor?: number;
+  financialHash?: string | null;
   canRequestCancellation?: boolean;
   financial?: FinancialSummary | null;
   shippingQuoteId?: string;
@@ -47,6 +50,10 @@ export interface CheckoutView {
   orderId: number|null; expiresAt: string; subtotal: number; shipping: number; total: number; currency: string;
   reviewReason: string|null;
 }
-export interface CheckoutConfirmation { checkout: CheckoutView; clientSecret: string|null; }
+export interface CheckoutConfirmation {
+  checkout: CheckoutView;
+  clientSecret: string|null;
+  instruction?: 'Collect' | 'Wait' | 'Review';
+}
 
-export interface CheckoutPaymentConfiguration { publishableKey: string; }
+export interface CheckoutPaymentConfiguration { publishableKey: string; cardElementOrigin?: string; }

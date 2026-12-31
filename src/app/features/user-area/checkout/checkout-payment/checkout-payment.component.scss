@@ -90,3 +90,19 @@ p[role='status']:not(:empty) {
     animation: none;
   }
 }
+
+.payment-fields[hidden], .deferred-card[hidden] {
+  display: none;
+}
+
+.deferred-card {
+  min-inline-size: 0;
+  inline-size: 100%;
+  margin-block: var(--ls-space-4);
+
+  &:focus-within {
+    outline: 2px solid var(--ls-focus-ring);
+    outline-offset: 4px;
+    border-radius: var(--ls-radius-sm);
+  }
+}

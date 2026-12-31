@@ -1,26 +1,31 @@
 @if (paymentFieldsDisabled() && checkout()?.state !== 'PaymentVerified') {
   <p role="status" aria-live="polite">
     @if (availability() === 'paused') {
-      Checkout is temporarily unavailable.
+      {{ paymentText('Paused') }}
     } @else if (availability() === 'unavailable') {
-      Could not check checkout availability. Please try again.
+      {{ paymentText('CheckFailed') }}
     } @else if (availability() === 'checking') {
-      Checking payment availability…
+      {{ paymentText('CheckingAvailability') }}
     } @else if (paymentForm() === 'unavailable') {
-      Payment form is temporarily unavailable. Check your connection and payment cookie consent, then try again.
+      {{ paymentText('Unavailable') }}
     } @else {
-      Loading payment form…
+      {{ paymentText('Loading') }}
     }
   </p>
   @if (availability() !== 'checking' &&
        (availability() !== 'ready' || paymentForm() === 'unavailable')) {
-    <button mat-stroked-button type="button" class="availability-action" [disabled]="loading()" (click)="checkAvailability()">Check availability</button>
+    <button mat-stroked-button type="button" class="availability-action" [disabled]="loading()" (click)="checkAvailability()">{{ paymentText('Check') }}</button>
   }
 }
 <fieldset class="payment-form" [disabled]="paymentFieldsDisabled()">
   <app-text-input [label]="TranslationKeys.Checkout.NameOnCard | translate" [field]="checkoutForm().payment.nameOnCard"></app-text-input>
 
-  <div class="payment-fields">
+  <div #paymentElement class="deferred-card" [hidden]="!elementOrigin()"
+      [attr.inert]="loading() || paymentFieldsDisabled() || submissionBlocked() ? '' : null"></div>
+  @if (elementError()) {
+    <p class="error-message" role="alert">{{ elementError() }}</p>
+  }
+  <div class="payment-fields" [hidden]="!!elementOrigin()">
     <div class="stripe-element-container full-width">
       @if (paymentFieldsDisabled()) {
         <span class="stripe-field-label">Card number</span>
@@ -63,12 +68,12 @@
 <p role="status" aria-live="polite">{{ statusMessage() }}</p>
 @if (statusMessage() && !lookupFailed() && checkout()?.state !== 'PaymentVerified') {
   <button mat-stroked-button type="button" [disabled]="loading()" (click)="resumeSavedCheckout()">
-    {{ paymentFieldsDisabled() || checkout()?.state === 'ReviewRequired' || checkout()?.state === 'Verifying' || checkout()?.state === 'CancelPending'
-        ? 'Check saved status' : 'Resume saved checkout' }}
+    {{ elementOrigin() || paymentFieldsDisabled() || checkout()?.state === 'ReviewRequired' || checkout()?.state === 'Verifying' || checkout()?.state === 'CancelPending'
+        ? paymentText('Status') : paymentText('Resume') }}
   </button>
 }
 @if (checkout(); as saved) {
-  <p>Saved total: {{ saved.total }} {{ saved.currency }}</p>
+  <p>{{ paymentText('Total') }}: {{ saved.total }} {{ saved.currency }}</p>
   @if (canCancel()) {
     <button mat-stroked-button [disabled]="loading()" (click)="cancelSavedCheckout()">{{ cancellationText('CaseClose') }}</button>
     <p>{{ cancellationText('CaseWait') }}</p>

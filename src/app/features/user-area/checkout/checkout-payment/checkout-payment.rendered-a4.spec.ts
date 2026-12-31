@@ -26,7 +26,7 @@ describe('rendered A4 payment states',()=>{
       paymentConfiguration:vi.fn().mockReturnValue(of({publishableKey:'pk_test_deployment'})),retainedStatus:vi.fn().mockReturnValue(of(null)),prepareCheckout:vi.fn().mockReturnValue(of(ready)),
       confirmation:vi.fn().mockReturnValue(of({checkout:ready,clientSecret:'synthetic-secret'})),status:vi.fn().mockReturnValue(of(ready)),...overrides};
     const router={navigate:vi.fn()};
-    TestBed.configureTestingModule({providers:[{provide:CdkStepper,useValue:{previous:vi.fn()}},
+    TestBed.configureTestingModule({providers:[{provide:AccountService,useValue:{currentUser$:of({id:1})}},{provide:CdkStepper,useValue:{previous:vi.fn()}},
       ...(useHttp ? [provideHttpClient(withInterceptors([errorInterceptor])), provideHttpClientTesting(), CheckoutService,
         {provide:ErrorService,useValue:{handleError:vi.fn()}},
         {provide:AccountService,useValue:{currentUser$:of({id:1,email:'buyer@example.test',token:'synthetic'})}}]
@@ -56,7 +56,7 @@ describe('rendered A4 payment states',()=>{
     component.cardNumberValid.set(true);component.cardExpiryValid.set(true);component.cardCvcValid.set(true);fixture.detectChanges();
     return {fixture,component,service,router};
   }
-  beforeEach(()=>{stripeConstructor.mockClear();vi.stubGlobal('Stripe',stripeConstructor);stripe.confirmCardPayment.mockReset();stripe.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});vi.useFakeTimers();});
+  beforeEach(()=>{vi.stubGlobal('paymentConsent',()=>true);stripeConstructor.mockClear();vi.stubGlobal('Stripe',stripeConstructor);stripe.confirmCardPayment.mockReset();stripe.confirmCardPayment.mockResolvedValue({paymentIntent:{status:'succeeded'}});vi.useFakeTimers();});
   afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
   it('uses the server-selected public key before mounting Stripe',()=>{
     const {fixture,service}=render();

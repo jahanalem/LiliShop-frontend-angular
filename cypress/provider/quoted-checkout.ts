@@ -30,7 +30,13 @@ export function reviewDelivery(fresh:boolean) {
     });
   }
   cy.contains('button',/Proceed to checkout/i).click();
-  cy.wait('@address').its('response.statusCode').should('be.oneOf',[200,204]);
+  // The HTTP response can arrive before Angular hydrates the address signal.
+  // Wait for that write before clearing the first field, or it can overwrite the edit.
+  cy.wait('@address').then(({response}) => {
+    expect(response?.statusCode).to.be.oneOf([200,204]);
+    if (response?.statusCode === 200 && response.body?.firstName)
+      cy.get('app-checkout-address input').first().should('have.value', response.body.firstName);
+  });
   const address=['Synthetic','Buyer','Test Street 12','Test City','Test State','10000','DE'];
   cy.get('app-checkout-address input').should('have.length',address.length).each((input,index)=>{
     // Focus floats the Material label out of the empty country field.

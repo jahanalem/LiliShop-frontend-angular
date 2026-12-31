@@ -242,7 +242,8 @@ export class CheckoutShipping {
     const money = [quote.shipping, quote.subtotal, quote.total];
     if (!quote.id || !quote.requestKey || !quote.ruleVersion || !(quote.deliveryMethodId > 0) ||
         quote.currency !== 'eur' || quote.service !== input.service || !Number.isFinite(remaining) ||
-        !money.every(value => Number.isSafeInteger(cents(value))) ||
+      !money.every(value => Number.isSafeInteger(cents(value))) ||
+      (quote.totalMinor != null && quote.totalMinor !== cents(quote.total)) ||
         cents(quote.subtotal) + cents(quote.shipping) !== cents(quote.total) ||
         !matchesLines(quote, input.lines)) return of(unavailable);
     if (remaining <= 0) return of(expired);

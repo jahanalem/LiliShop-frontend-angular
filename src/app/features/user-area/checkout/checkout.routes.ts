@@ -5,4 +5,5 @@ import { CheckoutSuccessComponent } from './checkout-success/checkout-success.co
 export const CHECKOUT_ROUTES: Routes = [
   { path: '', component: CheckoutComponent },
   { path: 'success', component: CheckoutSuccessComponent },
+  { path: 'payment-return', component: CheckoutSuccessComponent, data: { paymentReturn: true } },
 ];

@@ -1,3 +1,4 @@
+import { rememberReturn } from 'src/app/core/helpers/stripe-utils';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -87,12 +88,33 @@ describe('checkout status router integration', () => {
     confirmCardPayment = vi.fn();
     stripeConstructor = vi.fn(function () { return { confirmCardPayment }; });
     vi.stubGlobal('Stripe', stripeConstructor);
+    vi.stubGlobal('paymentConsent', () => true);
   });
 
   afterEach(() => {
     http?.verify();
     vi.unstubAllGlobals();
     localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('reads only a tab reference on the protected clean return and invalidates on account change', async () => {
+    configure();
+    rememberReturn(id);
+    const harness = await RouterTestingHarness.create('/checkout/payment-return?checkout=ignored');
+    answer(harness, ready);
+    expect(harness.routeNativeElement?.textContent).not.toContain('Payment received');
+    account.next({ id: 7 });
+    harness.detectChanges();
+    expect(harness.routeDebugElement?.componentInstance.checkout()).toBeNull();
+    expectNoPaymentSubmission();
+  });
+
+  it('offers orders without a valid local return reference and ignores the query', async () => {
+    configure();
+    await RouterTestingHarness.create('/checkout/payment-return?checkout=' + id);
+    http.expectNone(() => true);
+    expectNoPaymentSubmission();
   });
 
   it('accepts the payment component navigation with checkout query and no state.order', async () => {

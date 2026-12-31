@@ -1,4 +1,5 @@
 import { AccountService } from 'src/app/core/services/account.service';
+import { forgetReturn, returnCheckout } from 'src/app/core/helpers/stripe-utils';
 import { identityChanged } from 'src/app/core/services/workflow.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FulfillmentService } from 'src/app/core/services/fulfillment.service';
@@ -9,7 +10,7 @@ import { fulfillmentText } from 'src/app/core/i18n/fulfillment-text';
 import { MatButtonModule } from '@angular/material/button';
 import { ChangeDetectionStrategy, Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { concat, exhaustMap, of, Subscription, take, takeWhile, timer } from 'rxjs';
+import { concat, exhaustMap, of, Subscription, take, takeWhile, timeout, timer } from 'rxjs';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { CheckoutView } from 'src/app/shared/models/checkout';
 
@@ -32,9 +33,14 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
   private routeSubscription?:Subscription;
   label(key:string) { return operationsText(this.translation,key); }
   private invalidated = false;
+  private checkoutId(): string | null {
+    return this.route.snapshot.data?.['paymentReturn'] ? returnCheckout() :
+      this.route.snapshot.queryParamMap.get('checkout');
+  }
   constructor() {
     identityChanged(inject(AccountService)).pipe(takeUntilDestroyed()).subscribe(()=>{
       this.invalidated = true;
+      forgetReturn();
       this.routeSubscription?.unsubscribe();
       this.subscription?.unsubscribe();
       this.processingSubscription?.unsubscribe();
@@ -52,7 +58,7 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
     dialog.close();
     const view = this.checkout();
     if (!view?.canRequestCancellation || this.cancelling() ||
-        view.id !== this.route.snapshot.queryParamMap.get('checkout')) return;
+      view.id !== this.checkoutId()) return;
     this.cancelling.set(true);
     this.subscription?.unsubscribe();
     this.subscription = this.service.cancelOrderCheckout(view.id).subscribe({
@@ -66,10 +72,14 @@ export class CheckoutSuccessComponent implements OnInit,OnDestroy {
     this.cancelling.set(false);
     this.checkout.set(null); this.processing.set(null); this.processingError.set(false);
     this.processingSubscription?.unsubscribe();
-    const id=this.route.snapshot.queryParamMap.get('checkout');
+    const id=this.checkoutId();
     if(!id) { this.message.set(this.t('MissingCheckout')); return; }
     this.subscription?.unsubscribe();
-    this.subscription=this.service.status(id).subscribe({next:view=>{
+    const status = this.route.snapshot.data?.['paymentReturn']
+      ? concat(of(0), timer(2000, 2000)).pipe(take(61), exhaustMap(() => this.service.status(id).pipe(timeout(15000))),
+          takeWhile(view => view.id === id && ['Preparing','Ready','Verifying','CancelPending'].includes(view.state), true))
+      : this.service.status(id);
+    this.subscription=status.subscribe({next:view=>{
       if (view.id !== id) { this.message.set(this.t('StatusUnavailable')); return; }
       this.checkout.set(view);
       this.message.set(view.state === 'CancelPending' ? operationsText(this.translation, 'CasePending') :

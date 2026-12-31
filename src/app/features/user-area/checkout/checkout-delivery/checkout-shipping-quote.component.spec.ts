@@ -79,6 +79,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-23T06:00:00.000Z'));
     confirmCardPayment.mockReset().mockResolvedValue({ paymentIntent: { status: 'succeeded' } });
+    vi.stubGlobal('paymentConsent', () => true);
     vi.stubGlobal('Stripe', function () {
       return {
         confirmCardPayment,

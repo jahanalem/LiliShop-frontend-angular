@@ -46,10 +46,8 @@
   <!-- Resource Hints -->
   <link rel="dns-prefetch" href="https://res.cloudinary.com">
   <link rel="dns-prefetch" href="https://fonts.bunny.net">
-  <link rel="dns-prefetch" href="https://js.stripe.com">
   <link rel="preconnect" href="https://res.cloudinary.com" crossorigin>
   <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
-  <link rel="preconnect" href="https://js.stripe.com" crossorigin>
 
   <!-- Favicon & Web App Manifest -->
   <link rel="icon" href="favicon.ico">
@@ -226,6 +224,8 @@
 
         handleDecline: function() {
           this.setConsent(COOKIE_CONSENT_KEY, false);
+          this.setConsent(STRIPE_CONSENT_KEY, false);
+          window.dispatchEvent(new Event('payment-consent-changed'));
           this.hideBanner();
         },
 
@@ -235,8 +235,14 @@
         },
 
         loadStripe: function() {
+          if (document.getElementById('stripe-js')) return;
           const script = document.createElement('script');
-          script.src = 'https://js.stripe.com/v3/';
+          script.id = 'stripe-js';
+          script.src = 'https://js.stripe.com/clover/stripe.js';
+          script.onerror = () => {
+            script.remove();
+            window.dispatchEvent(new Event('payment-script-failed'));
+          };
           script.async = true;
           script.crossOrigin = 'anonymous';
           document.body.appendChild(script);
@@ -262,6 +268,9 @@
       };
 
       // Initialize cookie consent
+      window.paymentConsent = () => cookieConsent.getConsent(COOKIE_CONSENT_KEY) === true &&
+        cookieConsent.getConsent(STRIPE_CONSENT_KEY) === true;
+      window.retryPaymentScript = () => { if (window.paymentConsent()) cookieConsent.loadStripe(); };
       cookieConsent.init();
 
       // Expose to global scope
