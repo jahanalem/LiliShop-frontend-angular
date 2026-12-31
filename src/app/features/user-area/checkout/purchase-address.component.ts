@@ -9,7 +9,7 @@ import { emptyAddress, validAddress } from 'src/app/shared/models/purchase-addre
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <fieldset [disabled]="locked()">
-      <legend>{{ (billing() ? text.Guest.Billing : text.ShippingAddress) | translate }}</legend>
+      <legend>{{ (reusable() ? addressText.Details : billing() ? text.Guest.Billing : text.ShippingAddress) | translate }}</legend>
       @if (billing()) {
         <label><input type="checkbox" [checked]="!address()" (change)="address.set(address() ? null : empty())">
           {{ text.Guest.Same | translate }}</label>
@@ -18,13 +18,13 @@ import { emptyAddress, validAddress } from 'src/app/shared/models/purchase-addre
         <div class="grid">
           @for (f of fields; track f.key) {
             <label>{{ f.text | translate }}
-              <input type="text" required [attr.autocomplete]="(billing() ? 'billing ' : 'shipping ') + f.autocomplete"
+              <input type="text" [required]="!reusable() || f.key !== 'countryCode'" [attr.autocomplete]="(reusable() ? '' : billing() ? 'billing ' : 'shipping ') + f.autocomplete"
                 [attr.data-address]="f.key" [maxLength]="f.key === 'countryCode' ? 2 : 120"
                 [value]="value[f.key] ?? ''" (input)="change(f.key, $event)" dir="auto">
             </label>
           }
         </div>
-        @if (!valid(value)) { <small>{{ text.Guest.AddressInvalid | translate }}</small> }
+        @if (!reusable() && !valid(value)) { <small>{{ text.Guest.AddressInvalid | translate }}</small> }
       }
     </fieldset>
   `,
@@ -41,6 +41,8 @@ export class PurchaseAddressComponent {
   readonly address = model.required<IAddress | null>();
   readonly billing = input(false);
   readonly locked = input(false);
+  readonly reusable = input(false);
+  readonly addressText = TranslationKeys.AddressBook;
   readonly valid = validAddress;
   readonly empty = emptyAddress;
   readonly text = TranslationKeys.Checkout;
@@ -52,7 +54,7 @@ export class PurchaseAddressComponent {
       { key: 'city', text: this.text.City, autocomplete: 'address-level2' },
       { key: 'state', text: this.text.State, autocomplete: 'address-level1' },
       { key: 'zipCode', text: this.text.ZipCode, autocomplete: 'postal-code' },
-      { key: 'countryCode', text: this.billing() ? this.text.Guest.BillingCountry : this.text.DeliveryCountryCode, autocomplete: 'country' }
+      { key: 'countryCode', text: this.reusable() ? this.addressText.Country : this.billing() ? this.text.Guest.BillingCountry : this.text.DeliveryCountryCode, autocomplete: 'country' }
     ];
   }
   change(key: keyof IAddress, event: Event) {

@@ -1,5 +1,6 @@
 import { FinancialSummary } from './financial-summary';
 import { IAddress } from './address';
+import type { CheckoutAddressSelection } from './saved-address';
 export interface CheckoutInput {
   billToAddress?: IAddress;
   shippingQuote?: ShippingQuoteView;
@@ -9,6 +10,7 @@ export interface CheckoutInput {
   lines: {productId: number; productVariantId?: number; quantity: number}[];
 }
 export interface ShippingQuoteInput {
+  addressSelection?: CheckoutAddressSelection;
   billToAddress?: IAddress;
   shipToAddress: IAddress;
   service: 'standard';

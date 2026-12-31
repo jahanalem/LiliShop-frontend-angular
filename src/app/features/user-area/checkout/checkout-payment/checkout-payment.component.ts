@@ -550,6 +550,11 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         return;
       }
       const code = error?.error?.code;
+      if (code === 'saved_address_changed') {
+        this.shipping.savedAddressChanged.set(true);
+        this.lookupFailed.set(true);
+        return;
+      }
       if (code === 'payment_form_changed') {
         this.failForm();
         this.statusMessage.set(this.paymentText('Changed'));

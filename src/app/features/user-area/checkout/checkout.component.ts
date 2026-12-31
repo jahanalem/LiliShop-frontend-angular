@@ -2,9 +2,13 @@ import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service
 import { OrderTotalsComponent } from 'src/app/shared/components/order-totals/order-totals.component';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { form, required, validate } from '@angular/forms/signals';
-import { catchError, of, tap } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AddressBookService } from 'src/app/core/services/address-book.service';
+import type { SavedAddress } from 'src/app/shared/models/saved-address';
+import { emptyAddress, sameBilling, validAddress } from 'src/app/shared/models/purchase-address';
 import { AccountService } from 'src/app/core/services/account.service';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { IAddress } from 'src/app/shared/models/address';
@@ -46,7 +50,7 @@ export interface CheckoutData {
   providers: [CheckoutShipping],
   imports: [TranslatePipe, MatStepperModule, CheckoutAddressComponent, CheckoutDeliveryComponent, CheckoutReviewComponent, CheckoutPaymentComponent, OrderTotalsComponent, MatCardModule, MatButtonModule, PurchaseAddressComponent]
 })
-export class CheckoutComponent implements OnInit {
+export class CheckoutComponent {
   readonly shopCurrency = inject(ShopCurrencyService);
   readonly shipping = inject(CheckoutShipping);
   protected readonly TranslationKeys = TranslationKeys;
@@ -54,6 +58,13 @@ export class CheckoutComponent implements OnInit {
   basketTotals = signal<IBasketTotals | null>(null);
 
   private accountService = inject(AccountService);
+  private readonly addressBook = inject(AddressBookService);
+  private readonly destroy = inject(DestroyRef);
+  private addressRequest?: import('rxjs').Subscription;
+  private principal: string | null = null;
+  readonly savedAddresses = signal<SavedAddress[]>([]);
+  readonly hasAddressBookEntries = signal(false);
+  readonly addressBookText = TranslationKeys.AddressBook;
   private basketService = inject(BasketService);
   private translationService = inject(TranslationService);
   private readonly payment = viewChild(CheckoutPaymentComponent);
@@ -93,41 +104,86 @@ export class CheckoutComponent implements OnInit {
 
   constructor() {
     effect(() => this.shipping.address.set(this.checkoutModel().address));
+    this.accountService.currentUser$.pipe(takeUntilDestroyed()).subscribe(user => {
+      const current = user?.token ? JSON.stringify([user.id, user.email]) : null;
+      if (current === this.principal) return;
+      this.addressRequest?.unsubscribe();
+      if (this.principal) {
+        this.savedAddresses.set([]);
+        this.hasAddressBookEntries.set(false);
+        this.shipping.shippingSelection.set(null);
+        this.shipping.billingSelection.set(null);
+        this.setShipping(emptyAddress());
+        this.shipping.billing.set(null);
+        this.shipping.reloadPlan();
+      }
+      this.principal = current;
+      if (current) this.loadUserAddress(true);
+    });
+    this.basketService.basketTotal$.pipe(takeUntilDestroyed()).subscribe(totals => this.basketTotals.set(totals));
   }
 
-  ngOnInit(): void {
-    this.loadUserAddress();
-    this.basketService.basketTotal$.subscribe((totals) => this.basketTotals.set(totals));
+  private setShipping(address: IAddress) {
+    this.checkoutModel.update(model => ({ ...model, address: { ...address, countryCode: address.countryCode ?? '' } }));
   }
 
-  private loadUserAddress(): void {
-    this.accountService
-      .getUserAddress()
-      .pipe(
-        tap((address: IAddress) => {
-          if (address) {
-            // Map explicit fields only, so unknown server keys don't leak into the model.
-            this.checkoutModel.update((m) => ({
-              ...m,
-              address: {
-                firstName: address.firstName ?? '',
-                lastName: address.lastName ?? '',
-                street: address.street ?? '',
-                city: address.city ?? '',
-                state: address.state ?? '',
-                zipCode: address.zipCode ?? '',
-                countryCode: address.countryCode ?? '',
-              },
-            }));
-          }
-        }),
-        catchError((error: any) => {
-          console.error(error);
-          return of();
-        }),
-      )
-      .subscribe();
+  private loadUserAddress(initial: boolean) {
+    this.addressRequest?.unsubscribe();
+    const principal = this.principal;
+    const shippingBefore = this.checkoutModel().address;
+    const billingBefore = this.shipping.billing();
+    this.addressRequest = forkJoin({
+      saved: this.addressBook.list().pipe(catchError(() => of(null))),
+      legacy: this.accountService.getUserAddress().pipe(catchError(() => of(null))),
+    }).pipe(takeUntilDestroyed(this.destroy)).subscribe(({ saved, legacy }) => {
+      if (principal !== this.principal) return;
+      const addresses = Array.isArray(saved) ? saved.filter(row => validAddress(row.address)) : [];
+      this.savedAddresses.set(addresses);
+      this.hasAddressBookEntries.set(Array.isArray(saved) && saved.length > 0);
+      if (!initial || this.shipping.saved()) return;
+      if (this.checkoutModel().address === shippingBefore && !this.checkoutForm.address().dirty()) {
+        const shippingDefault = addresses.find(row => row.isDefaultShipping);
+        if (shippingDefault) this.selectShipping(String(shippingDefault.id));
+        else if (legacy && typeof legacy.street === 'string') this.setShipping(legacy);
+      }
+      if (this.shipping.billing() === billingBefore && billingBefore == null) {
+        const billingDefault = addresses.find(row => row.isDefaultBilling);
+        if (billingDefault && !sameBilling(this.checkoutModel().address, billingDefault.address))
+          this.selectBilling(String(billingDefault.id));
+      }
+    });
   }
+
+  protected selectShipping(value: string) {
+    if (this.shipping.saved()) return;
+    const row = this.savedAddresses().find(address => String(address.id) === value) ?? null;
+    this.shipping.shippingSelection.set(row);
+    if (row) this.setShipping(row.address);
+  }
+
+  protected selectBilling(value: string) {
+    if (this.shipping.saved()) return;
+    const row = this.savedAddresses().find(address => String(address.id) === value) ?? null;
+    this.shipping.billingSelection.set(row);
+    if (row) this.shipping.billing.set({ ...row.address });
+  }
+
+  protected refreshSavedAddresses() {
+    if (this.shipping.saved()) return;
+    if (this.shipping.shippingSelection()) this.setShipping(emptyAddress());
+    if (this.shipping.billingSelection()) this.shipping.billing.set(null);
+    this.shipping.shippingSelection.set(null);
+    this.shipping.billingSelection.set(null);
+    this.shipping.savedAddressChanged.set(false);
+    this.loadUserAddress(false);
+  }
+
+  protected selectedValue(kind: 'shipping' | 'billing'): number | null {
+    const row = kind === 'shipping' ? this.shipping.shippingSelection() : this.shipping.billingSelection();
+    const address = kind === 'shipping' ? this.checkoutModel().address : this.shipping.billing();
+    return row && sameBilling(row.address, address) ? row.id : null;
+  }
+
 
 }
 

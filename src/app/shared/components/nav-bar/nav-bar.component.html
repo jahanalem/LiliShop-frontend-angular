@@ -53,6 +53,10 @@
               <mat-icon>shopping_cart</mat-icon>
               <span>{{ TranslationKeys.Nav.MyCart | translate }}</span>
             </button>
+            <button mat-menu-item type="button" routerLink="/account/addresses">
+              <mat-icon>location_on</mat-icon>
+              <span>{{ TranslationKeys.AddressBook.Title | translate }}</span>
+            </button>
             <button mat-menu-item type="button" routerLink="/orders">
               <mat-icon>receipt_long</mat-icon>
               <span>{{ TranslationKeys.Nav.MyOrders | translate }}</span>
@@ -112,6 +116,10 @@
 
       @if (currentUser$ | async; as user) {
         <mat-divider></mat-divider>
+        <a mat-list-item routerLink="/account/addresses" (click)="closeSidenav()">
+          <mat-icon matListItemIcon>location_on</mat-icon>
+          <span matListItemTitle>{{ TranslationKeys.AddressBook.Title | translate }}</span>
+        </a>
         <a mat-list-item routerLink="/orders" (click)="closeSidenav()">
           <mat-icon matListItemIcon>receipt_long</mat-icon>
           <span matListItemTitle>{{ TranslationKeys.Nav.MyOrders | translate }}</span>

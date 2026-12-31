@@ -111,6 +111,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(CheckoutComponent);
+    http.expectOne(request => request.method === 'GET' && request.url.endsWith('/account/addresses')).flush([]);
     synchronize();
     http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({ canStart: true });
     http.expectOne(r => r.url.endsWith('/checkout/payment-configuration')).flush({ publishableKey: 'pk_test_deployment' });

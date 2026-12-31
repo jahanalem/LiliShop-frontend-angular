@@ -1,0 +1,51 @@
+<main class="address-book" [attr.aria-busy]="busy()">
+  <h1>{{ text.Title | translate }}</h1>
+  @if (busy()) { <p role="status">{{ text.Loading | translate }}</p> }
+  @if (issue()) {
+    <p role="alert">{{ issue() | translate }}</p>
+    <button mat-button type="button" [disabled]="busy()" (click)="load()">{{ text.Refresh | translate }}</button>
+  }
+  @if (announcement()) { <p role="status">{{ announcement() | translate }}</p> }
+  @if (rows(); as addresses) {
+    @if (addresses.length === 0) { <p>{{ text.Empty | translate }}</p> }
+    <button #add data-cy="add-address" mat-flat-button type="button" [disabled]="busy()" (click)="edit('new')">{{ text.Add | translate }}</button>
+    <div class="addresses">
+      @for (row of addresses; track row.id) {
+        <article class="address" data-cy="saved-address">
+          @if (row.label) { <h2><bdi>{{ row.label }}</bdi></h2> }
+          <p><bdi>{{ row.address.firstName }} {{ row.address.lastName }}</bdi><br>
+            <bdi>{{ row.address.street }}</bdi><br>
+            <bdi>{{ row.address.zipCode }} {{ row.address.city }} {{ row.address.state }} {{ row.address.countryCode }}</bdi></p>
+          <div class="controls">
+            <button mat-stroked-button type="button" [disabled]="busy()" data-cy="default-shipping" [attr.aria-pressed]="row.isDefaultShipping"
+              (click)="chooseDefault(row, 'shipping')">@if (row.isDefaultShipping) { <span aria-hidden="true">✓</span> } {{ text.DefaultShipping | translate }}</button>
+            <button mat-stroked-button type="button" [disabled]="busy()" data-cy="default-billing" [attr.aria-pressed]="row.isDefaultBilling"
+              (click)="chooseDefault(row, 'billing')">@if (row.isDefaultBilling) { <span aria-hidden="true">✓</span> } {{ text.DefaultBilling | translate }}</button>
+            <button mat-button type="button" [disabled]="busy()" data-cy="edit-address" (click)="edit(row)">{{ text.Edit | translate }}</button>
+            <button mat-button type="button" [disabled]="busy()" data-cy="delete-address" (click)="closeEditor(); deleting.set(row)">{{ text.Delete | translate }}</button>
+          </div>
+          @if (deleting()?.id === row.id) {
+            <p>{{ text.ConfirmDelete | translate }}</p>
+            <button mat-flat-button type="button" [disabled]="busy()" data-cy="confirm-delete-address" (click)="remove()">{{ text.Delete | translate }}</button>
+            <button mat-button type="button" [disabled]="busy()" (click)="closeEditor()">{{ text.Cancel | translate }}</button>
+          }
+        </article>
+      }
+    </div>
+  }
+  @if (editing()) {
+    <section>
+      <h2 #editTitle tabindex="-1">{{ (editing() === 'new' ? text.Add : text.Edit) | translate }}</h2>
+      <form (submit)="$event.preventDefault(); save()">
+        <fieldset [disabled]="busy()">
+          <label>{{ text.Label | translate }}
+            <input #labelInput data-cy="address-label" [value]="label()" (input)="label.set(labelInput.value)" maxlength="60" dir="auto">
+          </label>
+          <app-purchase-address [(address)]="draft" [reusable]="true" />
+          <button mat-flat-button type="submit" data-cy="save-address">{{ text.Save | translate }}</button>
+          <button mat-button type="button" (click)="closeEditor()">{{ text.Cancel | translate }}</button>
+        </fieldset>
+      </form>
+    </section>
+  }
+</main>

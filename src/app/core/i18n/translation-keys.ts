@@ -2,6 +2,34 @@
 // Regenerate with: npm run generate:i18n-keys  (source: backend translation catalog)
 
 export const TranslationKeys = {
+  AddressBook: {
+    Title: 'AddressBook.Title',
+    Details: 'AddressBook.Details',
+    Loading: 'AddressBook.Loading',
+    Empty: 'AddressBook.Empty',
+    Add: 'AddressBook.Add',
+    Edit: 'AddressBook.Edit',
+    Delete: 'AddressBook.Delete',
+    ConfirmDelete: 'AddressBook.ConfirmDelete',
+    DefaultShipping: 'AddressBook.DefaultShipping',
+    DefaultBilling: 'AddressBook.DefaultBilling',
+    Label: 'AddressBook.Label',
+    Country: 'AddressBook.Country',
+    Save: 'AddressBook.Save',
+    Cancel: 'AddressBook.Cancel',
+    Saved: 'AddressBook.Saved',
+    Refresh: 'AddressBook.Refresh',
+    Conflict: 'AddressBook.Conflict',
+    Invalid: 'AddressBook.Invalid',
+    InvalidCountry: 'AddressBook.InvalidCountry',
+    Limit: 'AddressBook.Limit',
+    Unavailable: 'AddressBook.Unavailable',
+    PickShipping: 'AddressBook.PickShipping',
+    PickBilling: 'AddressBook.PickBilling',
+    Manual: 'AddressBook.Manual',
+    ManualOrSame: 'AddressBook.ManualOrSame',
+    CheckoutChanged: 'AddressBook.CheckoutChanged',
+  },
   Admin: {
     Attributes: {
       AddValue: 'Admin.Attributes.AddValue',

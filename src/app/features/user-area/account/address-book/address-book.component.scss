@@ -1,0 +1,7 @@
+.address-book { max-inline-size: 64rem; margin-inline: auto; padding: 1.25rem; overflow-wrap: anywhere; }
+.addresses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.address { border: 1px solid var(--ls-border); border-radius: var(--ls-radius-md); padding: 1rem; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+button[aria-pressed=true] { border-width: 2px; font-weight: 700; }
+fieldset { min-inline-size: 0; border: 0; padding: 0; }
+label > input { display: block; min-block-size: 2.75rem; max-inline-size: 100%; }

@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { BehaviorSubject, catchError, combineLatest, concat, map, Observable, of, ReplaySubject, startWith, switchMap, timer } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, concat, map, Observable, of, ReplaySubject, startWith, switchMap, tap, timer } from 'rxjs';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { validSummary } from 'src/app/shared/models/financial-summary';
@@ -9,6 +9,8 @@ import { destination, sameBilling, validAddress } from 'src/app/shared/models/pu
 import { IBasket } from 'src/app/shared/models/basket';
 import { CheckoutInput, CheckoutView, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
+
+import type { SavedAddress } from 'src/app/shared/models/saved-address';
 
 type QuoteState =
   | { kind: 'loading' | 'unavailable' | 'expired' | 'protected' }
@@ -68,6 +70,9 @@ export class CheckoutShipping {
   private readonly plan = signal<DeliveryPlan | { kind: 'loading' }>({ kind: 'loading' });
   readonly address = signal<IAddress | null>(null);
   readonly billing = signal<IAddress | null>(null);
+  readonly shippingSelection = signal<SavedAddress | null>(null);
+  readonly billingSelection = signal<SavedAddress | null>(null);
+  readonly savedAddressChanged = signal(false);
   readonly billingValid = computed(() => !this.billing() || validAddress(this.billing()!));
   readonly visited = signal(false);
   readonly unsupportedDestination = computed(() => this.mode() === 'quoted'
@@ -113,14 +118,21 @@ export class CheckoutShipping {
   }
 
   private readonly request = computed(() => {
-    if (!this.visited() || this.mode() !== 'quoted') return null;
+    if (!this.visited() || this.mode() !== 'quoted' || this.savedAddressChanged()) return null;
     const basket = this.basket();
     const address = this.address();
     if (!basket?.id || !basket.items.length || !address || !this.billingValid()) return null;
     const shipToAddress = destination(address);
     if (this.unsupportedDestination() || Object.values(shipToAddress).some(value => !value)) return null;
 
+    const selectedShipping = this.shippingSelection();
+    const selectedBilling = this.billingSelection();
+    const shipping = selectedShipping && sameBilling(selectedShipping.address, address)
+      ? { id: selectedShipping.id, revision: selectedShipping.revision } : undefined;
+    const billing = selectedBilling && sameBilling(selectedBilling.address, this.billing())
+      ? { id: selectedBilling.id, revision: selectedBilling.revision } : undefined;
     const input: ShippingQuoteInput = {
+      ...(shipping || billing ? { addressSelection: { shipping, billing } } : {}),
       ...(this.billing() && !sameBilling(address, this.billing()) ? { billToAddress: destination(this.billing()!) } : {}),
       shipToAddress, service: 'standard', basketId: basket.id, lines: cartLines(basket),
     };
@@ -131,6 +143,9 @@ export class CheckoutShipping {
     switchMap(([request]) => request
       ? this.checkout.getShippingQuote(request.input).pipe(
           switchMap(quote => this.showUntilExpiry(quote, request.input)),
+          tap({ error: error => {
+            if (error?.error?.code === 'saved_address_changed') this.savedAddressChanged.set(true);
+          }}),
           catchError(error => of<QuoteState>(error?.error?.code === 'payment_under_review' ? { kind: 'protected' } : unavailable)),
           startWith(loading),
           map(state => ({ request, state })),
@@ -221,6 +236,7 @@ export class CheckoutShipping {
     this.selected.set(null);
     this.separateFrom.set(saved.view);
     this.billing.set(null);
+    this.billingSelection.set(null);
     this.plan.set({ kind: 'quoted' });
     this.restored.next(null);
   }

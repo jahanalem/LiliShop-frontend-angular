@@ -6,7 +6,28 @@
           (selectionChange)="shipping.visited.set($event.selectedIndex > 0)">
           <mat-step [completed]="checkoutForm.address().valid() && shipping.billingValid()" [label]="TranslationKeys.Checkout.StepAddress | translate">
             <ng-template matStepLabel><span class="checkout-step-label">{{ TranslationKeys.Checkout.StepAddress | translate }}</span></ng-template>
-            <app-checkout-address [checkoutForm]="checkoutForm" [billingValid]="shipping.billingValid()">
+            @if (savedAddresses().length && !shipping.saved()) {
+              <div class="saved-addresses">
+                <label>{{ addressBookText.PickShipping | translate }}
+                  <select #shippingAddress data-cy="saved-shipping" (change)="selectShipping(shippingAddress.value)">
+                    <option value="" [selected]="!selectedValue('shipping')">{{ addressBookText.Manual | translate }}</option>
+                    @for (row of savedAddresses(); track row.id) {
+                      <option [value]="row.id" [selected]="selectedValue('shipping') === row.id">{{ row.label || row.address.street }} · {{ row.address.zipCode }} {{ row.address.city }}</option>
+                    }
+                  </select>
+                </label>
+                <label>{{ addressBookText.PickBilling | translate }}
+                  <select #billingAddress data-cy="saved-billing" (change)="selectBilling(billingAddress.value)">
+                    <option value="" [selected]="!selectedValue('billing')">{{ addressBookText.ManualOrSame | translate }}</option>
+                    @for (row of savedAddresses(); track row.id) {
+                      <option [value]="row.id" [selected]="selectedValue('billing') === row.id">{{ row.label || row.address.street }} · {{ row.address.zipCode }} {{ row.address.city }}</option>
+                    }
+                  </select>
+                </label>
+              </div>
+            }
+            <app-checkout-address [checkoutForm]="checkoutForm" [billingValid]="shipping.billingValid()"
+              [addressBookAvailable]="hasAddressBookEntries()">
               <app-purchase-address [billing]="true" [(address)]="shipping.billing" [locked]="!!shipping.saved()" />
             </app-checkout-address>
           </mat-step>
@@ -26,7 +47,13 @@
             <app-checkout-payment [checkoutForm]="checkoutForm"></app-checkout-payment>
           </mat-step>
         </mat-stepper>
-        @if (appStepper.selectedIndex > 1 && !shipping.input()) {
+        @if (shipping.savedAddressChanged()) {
+          <p role="alert">{{ addressBookText.CheckoutChanged | translate }}</p>
+          <button mat-stroked-button type="button" (click)="appStepper.selectedIndex = 0; refreshSavedAddresses()">
+            {{ addressBookText.Refresh | translate }}
+          </button>
+        }
+        @if (appStepper.selectedIndex > 1 && !shipping.input() && !shipping.savedAddressChanged()) {
           @if (!shipping.saved()) {
             <p role="status">{{ TranslationKeys.Checkout.ShippingQuote.ReviewAgain | translate }}</p>
           }

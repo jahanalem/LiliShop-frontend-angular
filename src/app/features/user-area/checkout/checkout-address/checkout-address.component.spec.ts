@@ -7,6 +7,7 @@ import { form } from '@angular/forms/signals';
 import { of, throwError } from 'rxjs';
 import { IAddress } from 'src/app/shared/models/address';
 import { AccountService } from 'src/app/core/services/account.service';
+import { AddressBookService } from 'src/app/core/services/address-book.service';
 import { CheckoutAddressComponent } from './checkout-address.component';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { CheckoutComponent, CheckoutData } from '../checkout.component';
@@ -105,7 +106,11 @@ describe('Checkout delivery country', () => {
             imports: [CheckoutComponent],
             providers: [
                 provideRouter([]),
-                { provide: AccountService, useValue: { getUserAddress: () => of(address), updateAddress } },
+                { provide: AccountService, useValue: {
+                    currentUser$: of({ id: 1, email: 'buyer@example.test', token: 'synthetic' }),
+                    getUserAddress: () => of(address), updateAddress,
+                } },
+                { provide: AddressBookService, useValue: { list: () => of([]) } },
                 { provide: BasketService, useValue: { basket$: of(null), basketTotal$: of(null), getCurrentBasketValue: () => null } },
                 { provide: CheckoutService, useValue: { deliveryPlan: () => of({ kind: 'unavailable' }) } },
                 { provide: ShopCurrencyService, useValue: { currency: signal('eur') } },

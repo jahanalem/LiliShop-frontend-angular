@@ -2,9 +2,13 @@
   <div class="checkout-section">
     <div class="header-container">
       <h4>{{ TranslationKeys.Checkout.ShippingAddress | translate }}</h4>
-      <button mat-button (click)="saveUserAddress()" [disabled]="isSaveDisabled()" color="primary">
-        {{ TranslationKeys.Checkout.SaveDefaultAddress | translate }}
-      </button>
+      @if (addressBookAvailable()) {
+        <a mat-button routerLink="/account/addresses">{{ TranslationKeys.AddressBook.Title | translate }}</a>
+      } @else {
+        <button mat-button (click)="saveUserAddress()" [disabled]="isSaveDisabled()" color="primary">
+          {{ TranslationKeys.Checkout.SaveDefaultAddress | translate }}
+        </button>
+      }
     </div>
 
     <div class="form-field">

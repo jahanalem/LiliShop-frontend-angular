@@ -75,3 +75,13 @@ mat-stepper {
     font-size: var(--ls-fs-xs);
   }
 }
+
+.saved-addresses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block: 1rem;
+
+  label { flex: 1 1 15rem; }
+  select { display: block; min-block-size: 2.75rem; inline-size: 100%; color: inherit; background: var(--ls-surface); }
+}
