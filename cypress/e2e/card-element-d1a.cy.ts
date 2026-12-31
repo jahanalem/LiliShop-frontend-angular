@@ -1,6 +1,6 @@
 // Run against the loopback HTTPS production bundle with the real PaymentReturn middleware.
 // The SDK is replaced before the consent loader can append a script. Block external hosts as well.
-describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
+describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' }, () => {
   const checkout = '03670d39-60c3-4f4b-af3d-7cf8e588af15';
   const base = { totalMinor: 3625, currency: 'eur', subtotal: 30, shipping: 6.25, total: 36.25 };
   const basket = { id: 'isolated-basket', items: [
@@ -12,17 +12,27 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
   const submit = root + ' button[mat-raised-button]';
 
   function install(scenario: 'legacy' | 'paid' | 'decline' | 'pending' | 'review' | 'lost' | 'return' | 'other' |
-    'apple' | 'google' | 'fallback' | 'dismiss' | 'interrupted', lang = 'en') {
+    'apple' | 'google' | 'fallback' | 'dismiss' | 'interrupted' |
+    'paypal-before' | 'paypal-after' | 'paypal-lost' | 'paypal-other' | 'paypal-close' |
+    'paypal-reject' | 'paypal-interrupted' | 'paypal-card', lang = 'en') {
     const origin = Cypress.config('baseUrl')!;
     expect(origin).to.match(/^https:\/\/localhost:\d+$/);
     const expiresAt = new Date(Date.now() + 600000).toISOString();
-    const paymentProfile = scenario === 'apple' || scenario === 'dismiss' ? 'apple-v1' :
+    const payPal = scenario.startsWith('paypal-');
+    const paymentProfile = payPal ? 'paypal-v1' : scenario === 'apple' || scenario === 'dismiss' ? 'apple-v1' :
       scenario === 'google' || scenario === 'interrupted' ? 'google-v1' : scenario === 'fallback' ? 'both-v1' : undefined;
-    const selected = paymentProfile === 'apple-v1' ? 'apple_pay' : paymentProfile === 'google-v1' ? 'google_pay' : 'card';
+    const selected = payPal && scenario !== 'paypal-card' ? 'paypal' :
+      paymentProfile === 'apple-v1' ? 'apple_pay' : paymentProfile === 'google-v1' ? 'google_pay' : 'card';
     const view = { ...base, id: checkout, attemptId: 'original', orderId: 32, shippingQuoteId: 'offer', expiresAt, paymentProfile };
     const calls = { mounts: 0, scripts: 0, submit: 0, start: 0, permission: 0, confirmed: 0, reads: 0, legacy: 0 };
     let pilot = scenario !== 'legacy';
-    const verified = () => ['legacy', 'paid', 'return', 'apple', 'google', 'fallback'].includes(scenario) && calls.reads > 1;
+    const verified = () => scenario === 'paypal-after' ||
+      ['legacy', 'paid', 'return', 'apple', 'google', 'fallback', 'paypal-card', 'paypal-before'].includes(scenario) && calls.reads > 1;
+    const otherOwner = () => scenario === 'other' || (scenario === 'paypal-other' && calls.confirmed > 0);
+    cy.intercept({ hostname: /(^|\.)paypal(objects)?\.com$/i }, req => {
+      req.destroy();
+      throw new Error('External payment request in isolated checkout');
+    });
     cy.intercept('**/api/**', req => {
       const path = new URL(req.url).pathname.slice(5);
       if (path === 'basket') return req.reply({ body: basket });
@@ -60,13 +70,15 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
       }
       switch (path) {
         case 'account/currentuser':
-          return req.reply({ body: { id: scenario === 'other' ? 2 : 1, displayName: 'Test', email: 'buyer@example.invalid',
+          return req.reply({ body: { id: otherOwner() ? 2 : 1, displayName: 'Test', email: 'buyer@example.invalid',
             emailConfirmed: true, token: 'synthetic-only', role: 'Member' } });
         case 'account/address': return req.reply({ body: address });
         case 'shop/currency': return req.reply({ body: { currency: 'eur' } });
         case 'localization/version': return req.reply({ body: { version: 1 } });
         case 'localization/' + lang: return req.reply({ body: { culture: lang, version: 1,
-          entries: { 'Checkout.Payment.Saved': lang === 'de' ? 'Gespeichert' : 'Saved' } } });
+          entries: { 'Checkout.Payment.Saved': lang === 'de' ? 'Gespeichert' : 'Saved',
+            ...(lang === 'de' ? { 'Checkout.Payment.BillingName': 'Rechnungsname',
+              'Checkout.Payment.PayPalHint': 'PayPal oder Karte verwenden' } : {}) } } });
         case 'checkout/shipping-mode': return req.reply({ body: { requiresQuote: true } });
         case 'checkout/availability': return req.reply({ body: { canStart: true } });
         case 'checkout/payment-configuration': return req.reply({ body: {
@@ -74,9 +86,9 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
         } });
         case 'checkout/' + checkout:
           calls.reads++;
-          if (scenario === 'other') return req.reply({ statusCode: 404, body: { code: 'checkout_not_found' } });
+          if (otherOwner()) return req.reply({ statusCode: 404, body: { code: 'checkout_not_found' } });
           return req.reply({ body: { ...view, state: verified() ? 'PaymentVerified' :
-            scenario === 'interrupted' ? 'Verifying' : 'Ready' } });
+            ['interrupted', 'paypal-interrupted', 'paypal-close'].includes(scenario) ? 'Verifying' : 'Ready' } });
         case 'fulfillment/orders/32': return req.reply({ body: { processing: 'Complete', email: 'Accepted' } });
         default: return req.reply({ body: [] });
       }
@@ -109,7 +121,7 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
                   };
                 }
                 expect(pilot).to.equal(true);
-                expect(options.allowedPaymentMethodTypes).to.deep.equal(['card']);
+                expect(options.allowedPaymentMethodTypes).to.deep.equal(payPal ? ['card', 'paypal'] : ['card']);
                 expect(options.amount).to.equal(3625);
                 expect(options.captureMethod).to.equal('automatic');
                 expect(options.locale).to.equal(lang === 'fa' ? 'en' : lang);
@@ -145,8 +157,10 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
               expect(args.redirect).to.equal('if_required');
               expect(args.confirmParams.return_url).to.equal(origin + '/payments/return');
               expect(args.confirmParams.payment_method_data.billing_details.name).to.equal('Test Buyer');
-              if (scenario === 'interrupted') throw new Error('D1A_CANARY');
-              return scenario === 'decline' || scenario === 'dismiss'
+              if (scenario === 'interrupted' || scenario === 'paypal-interrupted') throw new Error('D1A_CANARY');
+              // Simulate leaving for approval. The test drives only the local controlled hop.
+              if (payPal && scenario !== 'paypal-card' && scenario !== 'paypal-reject') return new Promise(() => {});
+              return scenario === 'decline' || scenario === 'dismiss' || scenario === 'paypal-reject'
                 ? { error: { message: 'D1A_CANARY' } } : { paymentIntent: { status: 'succeeded' } };
             }
           }) });
@@ -158,7 +172,7 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
     return { calls, rollback: () => pilot = false };
   }
 
-  function pay(legacy = false) {
+  function pay(legacy = false, doubleSubmit = false) {
     cy.visit('/basket');
     cy.contains('button', 'Accept').click();
     cy.get('button[routerLink="/checkout"]').click();
@@ -171,7 +185,12 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
     });
     else cy.contains(root, 'Synthetic card').should('be.visible');
     cy.get(root + ' input').first().type('Test Buyer');
-    cy.get(submit).should('be.enabled').click();
+    if (doubleSubmit) {
+      cy.get(submit).should('be.enabled').then(button => {
+        button[0].click();
+        button[0].click();
+      });
+    } else cy.get(submit).should('be.enabled').click();
   }
 
   function clean() {
@@ -199,6 +218,72 @@ describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
       expect(requestPaymentScript('v3')).to.equal(false);
       expect(calls).to.include({ scripts: 1, start: 0, permission: 0, confirmed: 0 });
     });
+  });
+
+  for (const scenario of ['paypal-before', 'paypal-after', 'paypal-lost', 'paypal-other'] as const) {
+    it('D1c accepts only authorized server evidence on return for ' + scenario, () => {
+      const { calls } = install(scenario);
+      pay(false, true);
+      cy.wrap(calls).its('confirmed').should('eq', 1);
+      cy.get(submit).should('be.disabled');
+      cy.window().then(win => {
+        const key = 'lilishop.payment-return.v1';
+        expect(win.sessionStorage.getItem(key)).to.equal(checkout);
+        if (scenario === 'paypal-lost') win.sessionStorage.removeItem(key);
+      });
+      cy.visit('/payments/return?payment_intent_client_secret=D1A_CANARY&token=D1A_CANARY&PayerID=D1A_CANARY&redirect_status=succeeded&next=D1A_CANARY',
+        { log: false });
+      cy.location('pathname').should('eq', '/checkout/payment-return');
+      if (scenario === 'paypal-lost') {
+        cy.get('a[href="/orders"]').should('exist');
+        cy.then(() => expect(calls.reads).to.equal(0));
+      } else {
+        cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+        if (scenario === 'paypal-other') {
+          cy.get('a[href="/orders"]').should('exist');
+          cy.get('body').should('not.contain.text', 'Payment received');
+          cy.get('a[href="/orders/32"]').should('not.exist');
+        } else {
+          if (scenario === 'paypal-before') cy.get('body').should('not.contain.text', 'Payment received');
+          cy.contains('Payment received').should('be.visible');
+          cy.then(() => expect(calls.reads).to.equal(scenario === 'paypal-before' ? 2 : 1));
+        }
+      }
+      clean();
+      cy.then(() => expect(calls).to.include({ scripts: 1, start: 1, submit: 1, permission: 1, confirmed: 1 }));
+    });
+  }
+
+  for (const [scenario, lang] of [['paypal-reject', 'de'], ['paypal-interrupted', 'fa'], ['paypal-close', 'ar']] as const) {
+    it('D1c retains the checkout across ' + scenario + ' and reload after rollback', () => {
+      const { calls, rollback } = install(scenario, lang);
+      pay();
+      cy.wrap(calls).its('confirmed').should('eq', 1);
+      if (lang === 'de') {
+        cy.contains(root, 'Rechnungsname').should('exist');
+        cy.contains(root, 'PayPal oder Karte verwenden').should('be.visible');
+      } else cy.get('html').should('have.attr', 'dir', 'rtl');
+      if (scenario !== 'paypal-close') cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      if (scenario !== 'paypal-reject') cy.get(submit).should('be.disabled');
+      clean();
+      // Simulate losing the tab while away, retaining only the original saved purchase.
+      cy.window().then(win => win.sessionStorage.clear());
+      cy.then(rollback);
+      cy.reload();
+      cy.wrap(calls).its('legacy').should('eq', 3);
+      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      cy.get(submit).should('be.disabled');
+      cy.then(() => expect(calls).to.include({ scripts: 2, start: 1, submit: 1, permission: 1, confirmed: 1 }));
+      clean();
+    });
+  }
+
+  it('D1c permits card fallback when Stripe renders only card', () => {
+    const { calls } = install('paypal-card');
+    pay();
+    cy.location('pathname').should('eq', '/checkout/success');
+    cy.then(() => expect(calls).to.include({ scripts: 1, start: 1, permission: 1, confirmed: 1 }));
+    clean();
   });
 
   it('uses only v3 and the original confirmation route when the pilot origin is absent', () => {

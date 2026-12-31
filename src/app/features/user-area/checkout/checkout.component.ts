@@ -2,7 +2,7 @@ import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service
 import { OrderTotalsComponent } from 'src/app/shared/components/order-totals/order-totals.component';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, OnInit, signal, viewChild } from '@angular/core';
 import { form, required, validate } from '@angular/forms/signals';
 import { catchError, of, tap } from 'rxjs';
 import { AccountService } from 'src/app/core/services/account.service';
@@ -55,6 +55,7 @@ export class CheckoutComponent implements OnInit {
   private accountService = inject(AccountService);
   private basketService = inject(BasketService);
   private translationService = inject(TranslationService);
+  private readonly payment = viewChild(CheckoutPaymentComponent);
 
   // The whole checkout is one signal model; its shape is the form's shape.
   readonly checkoutModel = signal<CheckoutData>({
@@ -76,7 +77,10 @@ export class CheckoutComponent implements OnInit {
       message: this.translationService.translate(TranslationKeys.Checkout.InvalidCountryCode)
     });
 
-    required(path.payment.nameOnCard, { message: this.requiredMessage(TranslationKeys.Checkout.NameOnCard) });
+    required(path.payment.nameOnCard, {
+      message: () => this.translationService.translate(TranslationKeys.Validation.Required,
+        [this.payment()?.billingLabel() ?? this.translationService.translate(TranslationKeys.Checkout.NameOnCard)])
+    });
   });
 
   /** Reactive, localized "The {field} is required." message — re-evaluates when translations load. */

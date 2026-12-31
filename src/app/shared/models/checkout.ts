@@ -40,7 +40,7 @@ export type DeliveryPlan =
   | { kind: 'unavailable' | 'quoted' }
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
-export type PaymentProfile = 'apple-v1' | 'google-v1' | 'both-v1';
+export type PaymentProfile = 'apple-v1' | 'google-v1' | 'both-v1' | 'paypal-v1';
 
 export interface CheckoutView {
   paymentProfile?: PaymentProfile;

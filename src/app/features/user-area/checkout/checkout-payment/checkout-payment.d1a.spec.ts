@@ -32,7 +32,7 @@ describe('D1a deferred card entry', () => {
     sessionStorage.clear();
   });
 
-  function setup(paymentProfile?: PaymentProfile) {
+  function setup(paymentProfile?: PaymentProfile, savedProfile?: PaymentProfile) {
     const identity = new BehaviorSubject({ id: 1 });
     const theme = signal('light');
     const events: Record<string, (event?: unknown) => void> = {};
@@ -43,16 +43,17 @@ describe('D1a deferred card entry', () => {
     vi.stubGlobal('Stripe', () => stripe);
     const input = signal({ shippingQuote: { ...money, id: 'offer' }, basketId: 'b' });
     const purchase = paymentProfile ? { ...ready, paymentProfile } : ready;
+    const saved = savedProfile ? { ...ready, paymentProfile: savedProfile } : null;
     const api = {
       availability: () => of({ canStart: true }),
       paymentConfiguration: () => of({ publishableKey: 'pk_test_local', cardElementOrigin: origin, paymentProfile }),
       prepareCheckout: vi.fn().mockReturnValue(of(purchase)),
       confirmation: vi.fn().mockReturnValue(of({ checkout: purchase, instruction: 'Collect', clientSecret: 'CANARY' })),
-      status: vi.fn().mockReturnValue(of(purchase)),
+      status: vi.fn().mockReturnValue(of(saved ?? purchase)),
       resumeSavedCheckout: vi.fn()
     };
-    const shipping = { input, restoredStatus$: of(null), cancellableId: signal(null), reviewedId: signal(null),
-      separateFrom: signal(null), startsPaused: signal(false), saved: signal(null),
+    const shipping = { input, restoredStatus$: of(saved), cancellableId: signal(null), reviewedId: signal(null),
+      separateFrom: signal(null), startsPaused: signal(false), saved: signal(saved && { view: saved }),
       updateStatus: vi.fn(), isCurrent: () => true, reloadPlan: vi.fn(), remember: vi.fn() };
     const router = { navigate: vi.fn() };
     const notice = { showError: vi.fn() };
@@ -102,6 +103,144 @@ describe('D1a deferred card entry', () => {
     expect(api.confirmation).toHaveBeenCalledExactlyOnceWith(ready.id, { ...ready, paymentProfile: profile }, profile);
     expect(stripe.confirmPayment).toHaveBeenCalledOnce();
     expect(component.checkout()?.state).toBe('Ready');
+  });
+
+  it.each(['paypal', 'card'])('D1c permits %s only on explicit submit and waits for verified status', async type => {
+    const { component, events, stripe, api, router, elements } = setup('paypal-v1');
+    expect(window.requestPaymentScript).toHaveBeenCalledExactlyOnceWith('clover');
+    expect(stripe.elements).toHaveBeenCalledWith(expect.objectContaining({
+      amount: 3625, currency: 'eur', captureMethod: 'automatic', allowedPaymentMethodTypes: ['card', 'paypal']
+    }));
+    expect(elements.create).toHaveBeenCalledExactlyOnceWith('payment', {
+      wallets: { applePay: 'never', googlePay: 'never', link: 'never' }, fields: { billingDetails: { name: 'never' } }
+    });
+    expect(component.billingLabel()).toBe('Billing name');
+    events['ready']();
+    events['change']({ complete: false, empty: true, value: { type: '' } });
+    expect(component.isActivatedSubmitButton()).toBe(true);
+    events['change']({ complete: true, value: { type, billingDetails: { address: { country: 'XX' } } } });
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+    stripe.confirmPayment.mockResolvedValueOnce({ paymentIntent: { status: 'succeeded' } });
+    await Promise.all([component.submitOrder(), component.submitOrder()]);
+    expect(elements.submit).toHaveBeenCalledOnce();
+    expect(api.prepareCheckout).toHaveBeenCalledExactlyOnceWith(expect.anything(), null, origin, 'paypal-v1');
+    expect(api.confirmation).toHaveBeenCalledExactlyOnceWith(ready.id, { ...ready, paymentProfile: 'paypal-v1' }, 'paypal-v1');
+    expect(stripe.confirmPayment).toHaveBeenCalledExactlyOnceWith({
+      elements, clientSecret: 'CANARY', redirect: 'if_required',
+      confirmParams: { return_url: origin + '/payments/return', payment_method_data: { billing_details: { name: 'Test' } } }
+    });
+    expect(returnCheckout()).toBe(ready.id);
+    expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage)).not.toContain('CANARY');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(component.isActivatedSubmitButton()).toBe(true);
+    expect(router.navigate).not.toHaveBeenCalled();
+    api.status.mockReturnValue(of({ ...ready, state: 'PaymentVerified', paymentProfile: 'paypal-v1' }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(router.navigate).toHaveBeenCalledWith(['checkout/success'], { queryParams: { checkout: ready.id } });
+  });
+
+  it.each([undefined, 'both-v1'] as const)('D1c locks a retained PayPal purchase when offered %s', async offered => {
+    const { component, api, stripe } = setup(offered, 'paypal-v1');
+    expect(component.protectedProfile()).toBe(true);
+    expect(stripe.elements).not.toHaveBeenCalled();
+    await component.submitOrder();
+    await component.resumeSavedCheckout();
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+    expect(api.confirmation).not.toHaveBeenCalled();
+    expect(api.resumeSavedCheckout).not.toHaveBeenCalled();
+    expect(api.status).toHaveBeenCalledWith(ready.id);
+  });
+
+  it('D1c never adds PayPal to a saved wallet or historical card', () => {
+    const input = { basketId: 'original', deliveryMethodId: 1, shipToAddress: {} as never, lines: [] };
+    const saved = { ...ready, state: 'Ready' as const, orderId: 1, reviewReason: null, shippingQuoteId: undefined };
+    for (const paymentProfile of [undefined, 'apple-v1', 'google-v1', 'both-v1'] as const) {
+      const terms = cardTerms(input, { ...saved, paymentProfile }, 'paypal-v1');
+      expect(terms).not.toBeNull();
+      expect(terms?.profile).toBe(paymentProfile);
+      expect(terms?.presented).toBeUndefined();
+    }
+    expect(cardTerms(input, { ...saved, currency: 'usd', paymentProfile: 'paypal-v1' }, 'paypal-v1')).toBeNull();
+  });
+
+  it.each(['apple_pay', 'google_pay', 'link', 'unknown'])('D1c rejects mixed selection %s', async type => {
+    const { component, events, api } = setup('paypal-v1');
+    events['change']({ complete: true, value: { type } });
+    await component.submitOrder();
+    expect(component.paymentForm()).toBe('unavailable');
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+  });
+
+  it('D1c rejects PayPal without a server offer', async () => {
+    const { component, events, api } = setup();
+    events['change']({ complete: true, value: { type: 'paypal' } });
+    await component.submitOrder();
+    expect(component.paymentForm()).toBe('unavailable');
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+  });
+
+  it('D1c requires consent even for a saved profile', async () => {
+    vi.stubGlobal('paymentConsent', () => false);
+    const { stripe, component, api } = setup('paypal-v1', 'paypal-v1');
+    await vi.advanceTimersByTimeAsync(30001);
+    expect(component.paymentForm()).toBe('unavailable');
+    expect(stripe.elements).not.toHaveBeenCalled();
+    expect(api.status).toHaveBeenCalledWith(ready.id);
+    expect(api.confirmation).not.toHaveBeenCalled();
+  });
+
+  it('D1c focuses the invalid form and shows only safe payment text', async () => {
+    const { events, component, api, elements, field } = setup('paypal-v1');
+    events['ready']();
+    events['change']({ complete: true, value: { type: 'paypal' } });
+    elements.submit.mockResolvedValueOnce({ error: { message: 'CANARY' } });
+    await component.submitOrder();
+    expect(component.elementError()).toBe('Check your payment details and try again.');
+    expect(field.focus).toHaveBeenCalledOnce();
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+  });
+
+  it.each(['selection', 'consent', 'profile'])('D1c discards permission after a %s change', async kind => {
+    const { component, api, stripe, events } = setup('paypal-v1');
+    events['ready']();
+    events['change']({ complete: true, value: { type: 'paypal' } });
+    const permission = new Subject<unknown>();
+    api.confirmation.mockReturnValue(permission);
+    const work = component.submitOrder();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.confirmation).toHaveBeenCalledOnce();
+    if (kind === 'selection') {
+      events['change']({ complete: true, value: { type: 'card' } });
+      events['change']({ complete: true, value: { type: 'paypal' } });
+    }
+    if (kind === 'consent') vi.stubGlobal('paymentConsent', () => false);
+    permission.next({ instruction: 'Collect', clientSecret: 'CANARY', checkout: {
+      ...ready, paymentProfile: kind === 'profile' ? 'both-v1' : 'paypal-v1'
+    } });
+    permission.complete();
+    await work;
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it.each(['reject', 'interrupt', 'leave'])('D1c protects the original purchase on %s', async kind => {
+    const { component, events, stripe, api, notice, router } = setup('paypal-v1');
+    events['ready']();
+    events['change']({ complete: true, value: { type: 'paypal' } });
+    if (kind === 'reject') stripe.confirmPayment.mockResolvedValueOnce({ error: { message: 'CANARY' } });
+    else stripe.confirmPayment.mockImplementationOnce(async () => {
+      if (kind === 'leave') window.dispatchEvent(new Event('pagehide'));
+      throw new Error('CANARY');
+    });
+    await component.submitOrder();
+    await vi.advanceTimersByTimeAsync(2001);
+    expect(returnCheckout()).toBe(ready.id);
+    expect(stripe.confirmPayment).toHaveBeenCalledOnce();
+    expect(api.prepareCheckout).toHaveBeenCalledOnce();
+    expect(api.confirmation).toHaveBeenCalledOnce();
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(component.statusMessage() + JSON.stringify(notice.showError.mock.calls)).not.toContain('CANARY');
+    if (kind === 'leave') expect(api.status).not.toHaveBeenCalled();
+    else expect(api.status).toHaveBeenCalledWith(ready.id);
   });
 
   it('D1b rejects unknown profiles before mounting', () => {

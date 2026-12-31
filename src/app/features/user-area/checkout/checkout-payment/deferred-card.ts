@@ -21,14 +21,18 @@ export function cardTerms(input: CheckoutInput | null, retained?: CheckoutView |
   // An older retained purchase is card-only even on a newly enabled host.
   const profile = retained ? retained.paymentProfile : offered;
   if (!knownProfile(profile) || !knownProfile(offered)) return null;
-  const presented = profile === 'both-v1' ? offered :
+  // PayPal changes the intent allowlist. Rollback makes this profile read-only,
+  // and a new PayPal offer must never expand an accepted wallet or card profile.
+  if (profile === 'paypal-v1' && (offered !== profile || offer.currency !== 'eur')) return null;
+  const presented = offered === 'paypal-v1' ? (profile === offered ? profile : undefined) :
+    profile === 'both-v1' ? offered :
     offered === 'both-v1' || offered === profile ? profile : undefined;
   return { amount, currency: offer.currency, profile, presented,
     key: JSON.stringify([input, amount, offer.currency, offer.financialHash, profile, presented]) };
 }
 
 export function knownProfile(value: unknown): boolean {
-  return value === undefined || value === 'apple-v1' || value === 'google-v1' || value === 'both-v1';
+  return value === undefined || value === 'apple-v1' || value === 'google-v1' || value === 'both-v1' || value === 'paypal-v1';
 }
 
 export class DeferredCard {
@@ -39,7 +43,8 @@ export class DeferredCard {
     if (typeof stripe.confirmPayment !== 'function') throw new Error('Payment form unavailable');
     this.elements = stripe.elements({
       mode: 'payment', amount: terms.amount, currency: terms.currency, captureMethod: 'automatic',
-      allowedPaymentMethodTypes: ['card'], locale: stripeLocale(language),
+      allowedPaymentMethodTypes: terms.presented === 'paypal-v1' ? ['card', 'paypal'] : ['card'],
+      locale: stripeLocale(language),
       appearance: { theme: dark ? 'night' : 'stripe', variables: { fontSizeBase: '16px' } }
     });
     if (typeof this.elements.submit !== 'function') throw new Error('Payment form unavailable');

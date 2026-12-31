@@ -11,6 +11,8 @@ import { OperationsDisplay, OperationsNavComponent } from './operations-ui';
 
 interface Selection { action:RefundAction; obligation:RefundObligation|null; revision:string }
 
+const reviewMessages = new Set(['paypal_exposure', 'paypal_window', 'paypal_failure', 'adverse_change']);
+
 @Component({
   standalone:true, imports:[OperationsNavComponent,FormsModule,MatButtonModule,MoneyPipe,RouterLink,NgTemplateOutlet],
   styleUrls:['../../../../shared/components/returns/returns.scss','./finance.component.scss'],
@@ -76,6 +78,9 @@ export class RefundsComponent extends OperationsDisplay implements OnInit {
   }
   providerStatus(state:string) {
     return this.status(state==='requires_action' ? 'ActionRequired' : state.charAt(0).toUpperCase()+state.slice(1));
+  }
+  issueText(issue:string|null) {
+    return issue && reviewMessages.has(issue) ? this.t('F'+issue) : issue;
   }
   document(state:string) {
     return this.t(state==='Ready' ? 'DReady' : 'F'+state);

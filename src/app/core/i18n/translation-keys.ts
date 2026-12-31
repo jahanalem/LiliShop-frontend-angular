@@ -404,6 +404,7 @@ export const TranslationKeys = {
     NameOnCard: 'Checkout.NameOnCard',
     NotShippedNote: 'Checkout.NotShippedNote',
     Payment: {
+      BillingName: 'Checkout.Payment.BillingName',
       Changed: 'Checkout.Payment.Changed',
       Check: 'Checkout.Payment.Check',
       CheckFailed: 'Checkout.Payment.CheckFailed',
@@ -414,6 +415,8 @@ export const TranslationKeys = {
       Invalid: 'Checkout.Payment.Invalid',
       Loading: 'Checkout.Payment.Loading',
       Paused: 'Checkout.Payment.Paused',
+      PayPalHint: 'Checkout.Payment.PayPalHint',
+      PayPalInvalid: 'Checkout.Payment.PayPalInvalid',
       ReadFailed: 'Checkout.Payment.ReadFailed',
       Resume: 'Checkout.Payment.Resume',
       Review: 'Checkout.Payment.Review',

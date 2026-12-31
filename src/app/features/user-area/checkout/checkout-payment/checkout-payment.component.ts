@@ -24,6 +24,9 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 
 // Preserve useful copy while a previous catalog version is still cached.
 const paymentFallback = {
+  "BillingName": "Billing name",
+  "PayPalHint": "If PayPal is available, you can approve the payment there or pay by card here. Check your saved status if approval is interrupted.",
+  "PayPalInvalid": "Check your payment details and try again.",
   "WalletHint": "Wallets appear only when available. You can also pay by card.",
   "WalletClosed": "Payment was interrupted. Check the saved status before trying again.",
   "Invalid": "Check your card details and try again.",
@@ -80,6 +83,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   readonly elementOrigin = signal<string | null>(null);
   private readonly offeredProfile = signal<PaymentProfile | undefined>(undefined);
   readonly walletOffered = computed(() => !!this.currentTerms()?.presented);
+  readonly payPalOffered = computed(() => this.currentTerms()?.presented === 'paypal-v1');
+  readonly billingLabel = computed(() => this.payPalOffered()
+    ? this.paymentText('BillingName') : this.i18n.translate(TranslationKeys.Checkout.NameOnCard));
   readonly elementComplete = signal(false);
   readonly elementError = signal('');
   private readonly invalidated = new Subject<void>();
@@ -87,6 +93,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   private deferred?: DeferredCard;
   private readyTimeout?: ReturnType<typeof setTimeout>;
   private generation = 0;
+  private selectionRevision = 0;
   private readonly currentTerms = computed(() => {
     if (!this.elementOrigin()) return null;
     return cardTerms(this.shipping.input(), this.shipping.saved()?.view, this.offeredProfile());
@@ -104,10 +111,12 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   readonly statusMessage = signal('');
   readonly availability = signal<'checking' | 'paused' | 'unavailable' | 'ready'>('checking');
   readonly paymentForm = signal<'loading' | 'unavailable' | 'ready'>('loading');
-  // A full pilot rollback leaves the v3 client read-only for a profiled purchase.
-  // Turning off just the wallets still permits the bound Clover card fallback.
-  readonly protectedProfile = computed(() => !!this.checkout()?.paymentProfile &&
-    (!this.elementOrigin() || !knownProfile(this.checkout()?.paymentProfile)));
+  // A PayPal intent cannot be downgraded to a card-only intent on rollback.
+  readonly protectedProfile = computed(() => {
+    const profile = this.checkout()?.paymentProfile;
+    return !!profile && (!this.elementOrigin() || !knownProfile(profile) ||
+      (profile === 'paypal-v1' && (this.offeredProfile() !== profile || this.checkout()?.currency !== 'eur')));
+  });
   readonly paymentFieldsDisabled = computed(() => this.availability() !== 'ready' ||
     this.paymentForm() !== 'ready' || this.protectedProfile());
   private differentCheckoutId?: string;
@@ -235,7 +244,10 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.resetDeferred();
     if (this.destroyed || !this.elementOrigin()) return;
     this.paymentForm.set('loading');
-    if (!terms) return;
+    if (!terms) {
+      if (this.protectedProfile()) this.paymentForm.set('unavailable');
+      return;
+    }
     if (!this.stripe || !canUseStripe()) return this.failForm();
     try {
       const form = this.deferred = new DeferredCard(this.stripe, terms, this.document.documentElement.lang,
@@ -247,12 +259,24 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         this.paymentForm.set('ready');
       });
       form.field.on('loaderror', () => { if (form === this.deferred) this.failForm(); });
+      let selected: string | undefined;
       form.field.on('change', event => {
         if (form !== this.deferred) return;
         this.elementError.set('');
         const type = event.value.type;
         const profile = form.terms.presented;
-        if (type !== 'card' && !(type === 'apple_pay' && (profile === 'apple-v1' || profile === 'both-v1')) &&
+        // A tab switch while validating or obtaining permission requires another
+        // explicit submit. Never use a tab or provider-supplied address as proof.
+        if (profile === 'paypal-v1' && type !== selected) {
+          selected = type;
+          this.selectionRevision++;
+        }
+        if (profile === 'paypal-v1' && !type && event.empty) {
+          this.elementComplete.set(false);
+          return;
+        }
+        if (type !== 'card' && !(type === 'paypal' && profile === 'paypal-v1') &&
+            !(type === 'apple_pay' && (profile === 'apple-v1' || profile === 'both-v1')) &&
             !(type === 'google_pay' && (profile === 'google-v1' || profile === 'both-v1'))) return this.failForm();
         this.elementComplete.set(event.complete);
       });
@@ -408,6 +432,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     const card = this.cardNumber;
     const form = this.deferred;
     const generation = this.generation;
+    const selection = this.selectionRevision;
     const name = this.checkoutForm().payment.nameOnCard().value().trim();
     if (!stripe || (!form && !card) || this.destroyed || !canUseStripe() || !name || this.isActivatedSubmitButton()) {
       return;
@@ -423,7 +448,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         return;
       }
 
-      const stillCurrent = () => !this.destroyed && generation === this.generation && canUseStripe() &&
+      const stillCurrent = () => !this.destroyed && generation === this.generation &&
+        selection === this.selectionRevision && canUseStripe() &&
         !this.paymentFieldsDisabled() && !this.submissionBlocked() &&
         this.checkoutForm().payment.nameOnCard().value().trim() === name &&
         this.shipping.isCurrent(selected, this.checkoutForm().address().value()) &&
@@ -432,7 +458,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         const validation = await form.elements.submit();
         if (this.destroyed || form !== this.deferred) return;
         if (validation.error) {
-          this.elementError.set(this.paymentText('Invalid'));
+          this.elementError.set(this.paymentText(this.payPalOffered() ? 'PayPalInvalid' : 'Invalid'));
           form.field.focus();
           return;
         }

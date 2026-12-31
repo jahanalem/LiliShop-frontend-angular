@@ -58,6 +58,18 @@ describe('Refund decisions',()=>{
     view.reconciliation = false;
     expect(form.allowed('Reconcile',null)).toBe(false);
   });
+  it.each(['paypal_exposure','paypal_window','paypal_failure','adverse_change'])(
+    'D1c explains %s and permits reconciliation without a new submission',issue=>{
+      const {form,item,view} = setup();
+      view.issue = issue;
+      expect(form.issueText(issue)).toMatch(/PayPal|Adverse payment/);
+      expect(form.allowed('Submit',item)).toBe(false);
+      expect(form.allowed('Replace',item)).toBe(false);
+      expect(form.allowed('Reconcile',null)).toBe(true);
+      vi.spyOn(TestBed.inject(TranslationService),'translate').mockReturnValue('Prüfung erforderlich');
+      expect(form.issueText(issue)).toBe('Prüfung erforderlich');
+      expect(form.issueText('other_code')).toBe('other_code');
+    });
   it('only replays an ambiguous command with its original identity and drops stale authority',()=>{
     const {form,item,decide} = setup();
     decide.mockReturnValueOnce(throwError(()=>({status:503}))).mockReturnValueOnce(throwError(()=>({status:409})));

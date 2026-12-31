@@ -48,7 +48,7 @@
         <strong>{{t('ROrder')}} #{{r.orderId}} · <bdi>{{r.reference}}</bdi></strong>
         <p>{{status(r.state)}}</p>
         @if (r.due) { <p>{{t('RefundDue')}} · <bdi>{{time(r.due)}} UTC</bdi></p> }
-        @if (r.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{r.issue}}</bdi></p> }
+        @if (r.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{issueText(r.issue)}}</bdi></p> }
         <button mat-button routerLink="." [queryParams]="{order:r.orderId,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
       </article>
     } @empty { <p>{{t('NoMatches')}}</p> }
@@ -61,7 +61,7 @@
     <h2>{{t('ROrder')}} #{{order}}</h2>
     @if (v.repayBy) { <p class="attention">{{t('RRepayBy')}} · <bdi>{{v.repayBy}}</bdi></p> }
     @if (v.issue || v.rawRemainingMinor<0) {
-      <p role="alert" class="attention">{{t('RefundInvestigate')}} <bdi>{{v.issue}}</bdi></p>
+      <p role="alert" class="attention">{{t('RefundInvestigate')}} <bdi>{{issueText(v.issue)}}</bdi></p>
     }
     <section class="panel">
       <h3>{{t('FCash')}}</h3>
@@ -146,7 +146,7 @@
     <strong>{{a.number ? t('RefundAttempt')+' '+a.number : t('RefundExternal')}} · {{status(a.state)}} ·
       <bdi>{{a.amountMinor/100 | money:'eur'}}</bdi></strong>
     <small><bdi>{{a.id}}</bdi></small>
-    @if (a.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{a.issue}}</bdi></p> }
+    @if (a.issue) { <p class="attention">{{t('RefundReview')}} · <bdi>{{issueText(a.issue)}}</bdi></p> }
     <dl>
       @if (a.providerReference || a.providerState) {
         <dt>{{t('RefundProvider')}}</dt>
