@@ -2,7 +2,7 @@ import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { FinanceCase, FinanceRow, FinanceService, FinanceWrite, FinancialView, Preview,
   Remedy, Selection, Source } from 'src/app/core/services/finance.service';
@@ -15,7 +15,7 @@ interface RangeEditor {
 }
 
 @Component({
-  standalone:true, imports:[OperationsNavComponent,FormsModule,MatButtonModule,MoneyPipe,NgTemplateOutlet],
+  standalone:true, imports:[OperationsNavComponent,RouterLink,FormsModule,MatButtonModule,MoneyPipe,NgTemplateOutlet],
   styleUrls:['../../../../shared/components/returns/returns.scss','./finance.component.scss'],
   templateUrl:'./finance.component.html'
 })

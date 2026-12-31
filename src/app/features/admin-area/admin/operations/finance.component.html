@@ -10,6 +10,7 @@
     <div class="actions">
       <button mat-button (click)="queue()">{{t('RBack')}}</button>
       <button mat-button (click)="review(v.orderId)">{{t('RRefresh')}}</button>
+      <a mat-button routerLink="/admin/operations/corrections" [queryParams]="{order:v.orderId}">{{t('DTitle')}}</a>
     </div>
     <h2>{{t('ROrder')}} #{{v.orderId}} · {{t('Invoice')}} <bdi>{{v.invoiceNumber ?? t('FAwaitOriginal')}}</bdi></h2>
     @if (v.urgent) { <p class="attention">{{t('FUrgent')}}</p> }
@@ -53,7 +54,7 @@
       <article>
         <strong><bdi>{{h.remedyKey}}</bdi> · {{t('F'+h.kind)}} · {{t('F'+h.cashState)}} <bdi>{{h.cashMinor/100 | money:'eur'}}</bdi></strong>
         <p>{{time(h.approvedAt)}} · <bdi>{{h.policyReference}}</bdi> · <bdi>{{h.reason}}</bdi></p>
-        <p>{{t('FAccounting')}} · {{t('F'+h.accountingState)}} / {{t('FDocument')}} · {{t('F'+h.documentState)}}</p>
+        <p>{{t('FAccounting')}} · {{t('F'+h.accountingState)}} / {{t('FDocument')}} · {{t(h.documentState==='Ready'?'DReady':'F'+h.documentState)}}</p>
         <details><summary>{{t('Details')}}</summary>
           <small><bdi>{{h.id}}</bdi> @if (h.caseId) { · {{t('FCase')}} <bdi>{{h.caseId}}</bdi> }</small>
           <ng-container *ngTemplateOutlet="slices; context:{$implicit:h.items}" /></details>

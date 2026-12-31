@@ -1,0 +1,121 @@
+<app-ops-nav />
+<h1>{{t('DTitle')}}</h1>
+<p>{{t('DHelp')}}</p>
+@if (saved()) { <p role="status">{{t('DSaved')}}</p> }
+@if (error()) { <p role="alert" class="attention">{{t(error())}}</p> }
+@if (busy()) { <p role="status">{{t('Loading')}}</p> }
+@if (retry) { <button mat-flat-button [disabled]="busy()" (click)="send(retry)">{{t('FRetry')}}</button> }
+<fieldset [disabled]="busy()">
+  @if (order) {
+    <div class="actions">
+      <button mat-button (click)="open(0,page)">{{t('RBack')}}</button>
+      <button mat-button (click)="open(order)">{{t('RRefresh')}}</button>
+      <a mat-button routerLink="/admin/operations/finance" [queryParams]="{order}">{{t('FTitle')}}</a>
+    </div>
+  }
+  @if (view(); as v) {
+    <h2>{{t('ROrder')}} #{{order}} · {{t('DOriginal')}} <bdi>{{v.number ?? t('FAwaitOriginal')}}</bdi></h2>
+    @if (!v.enabled || !v.issuance || !v.rendering || !v.notifications) {
+      <p class="attention">{{t('DPaused')}} ·
+        @if (!v.enabled) { {{t('DTitle')}} }
+        @if (!v.issuance) { {{t('DIssue')}} }
+        @if (!v.rendering) { PDF }
+        @if (!v.notifications) { {{t('DMail')}} }
+      </p>
+    }
+    <fieldset [disabled]="!!target">
+      @if (v.enabled && v.number) {
+        <button mat-button (click)="choose('FormalReview',null,0,v.number)">{{t('DFormalReview')}}</button>
+      }
+      @for (d of v.decisions; track d.id) {
+        <article>
+          <h3><bdi>{{d.remedy}}</bdi> · {{state(d.documentState)}}</h3>
+          <p>{{t('FAuthorized')}} <bdi>{{d.grossMinor/100 | money:'eur'}}</bdi> · {{t('FCash')}} · {{t('F'+d.cashState)}}</p>
+          @for (r of d.rates; track r.rateBps) {
+            <p>{{t('FNet')}} <bdi>{{r.netMinor/100 | money:'eur'}}</bdi> · {{t('FTax')}} <bdi>{{r.rateBps/100}}% {{r.taxMinor/100 | money:'eur'}}</bdi></p>
+          }
+          <p>{{t('FAccounting')}} · {{t('F'+d.accountingState)}}</p>
+          @if (d.basis) {
+            <p>{{t('DBasis')}} <bdi>{{d.basis}}</bdi> · {{t('DEffective')}} <bdi>{{d.effectiveDate}}</bdi> · {{t('DPeriod')}} <bdi>{{d.period}}</bdi></p>
+            <p>{{t('FReason')}} <bdi>{{d.reason}}</bdi></p>
+          }
+          <div class="actions">
+            @for (a of actions(v,d); track a) {
+              <button mat-stroked-button [attr.data-cy]="a" (click)="choose(a,d.id,d.revision,d.remedy)">{{state(a)}}</button>
+            }
+          </div>
+        </article>
+      }
+      @for (w of v.documents; track w.document.id) {
+        <article>
+          <app-correction-card [doc]="w.document" [orderId]="order" [staff]="true" />
+          <p>{{t('FKey')}} <bdi>{{remedy(w.adjustmentId)}}</bdi></p>
+          @for (i of w.items; track $index) {
+            <details>
+              <summary>{{t('F'+i.component)}} <bdi>{{i.product}} {{i.component==='Units'?i.quantity:''}}</bdi> · {{t('FGross')}} <bdi>{{i.grossMinor/100 | money:'eur'}}</bdi></summary>
+              @if (i.quantity) {
+                <p>{{t('FFirst')}} {{i.firstUnit+1}} · {{t('FProduct')}} <bdi>{{i.productDiscountMinor/100 | money:'eur'}}</bdi>
+                  · {{t('FOrder')}} <bdi>{{i.orderDiscountMinor/100 | money:'eur'}}</bdi></p>
+              }
+              <p>{{t('FNet')}} <bdi>{{i.netMinor/100 | money:'eur'}}</bdi> · {{t('FTax')}} <bdi>{{i.rateBps/100}}% {{i.taxMinor/100 | money:'eur'}}</bdi></p>
+            </details>
+          }
+          <p>PDF · {{state(w.document.pdfState)}} · {{t('DMail')}} · {{state(w.mailState)}} · {{t('DAttempts')}} {{w.attempts}}</p>
+          @if (w.nextAt) { <p>{{t('DNext')}} {{time(w.nextAt)}} UTC</p> }
+          @if (w.issue) { <p class="attention">{{w.issue==='Attempts'?t('DPdfReview'):state(w.issue)}}</p> }
+          @if (w.mailState==='UnknownDelivery') { <p class="attention">{{t('DInvestigate')}}</p> }
+          <div class="actions">
+            @for (a of recovery(w); track a) {
+              <button mat-stroked-button [attr.data-cy]="a" (click)="choose(a,w.adjustmentId,w.revision,w.document.number)">{{state(a)}}</button>
+            }
+          </div>
+        </article>
+      }
+    </fieldset>
+    @if (target; as selected) {
+      <section class="panel" aria-live="polite">
+        <h3>{{state(selected.action)}} · <bdi>{{selected.reference}}</bdi></h3>
+        <label>{{t(selected.action==='Ready'?'DPrinted':'FReason')}}
+          <input #reasonInput data-cy="reason" [(ngModel)]="reason" maxlength="300" required />
+        </label>
+        @if (determination) {
+          <label>{{t('DBasis')}}<input data-cy="basis" [(ngModel)]="basis" maxlength="300" required /></label>
+          <div class="fields">
+            <label>{{t('DEffective')}}<input type="date" data-cy="date" [(ngModel)]="effective" required /></label>
+            <label>{{t('DPeriod')}}<input data-cy="period" [(ngModel)]="period" maxlength="32" required /></label>
+          </div>
+        }
+        <label><input type="checkbox" data-cy="verified" [(ngModel)]="verified" /> {{t('DVerified')}}</label>
+        <div class="actions">
+          <button mat-flat-button data-cy="save" [disabled]="!valid || !!retry" (click)="submit()">{{state(selected.action)}}</button>
+          <button mat-button [disabled]="!!retry" (click)="target=undefined">{{t('DDiscard')}}</button>
+        </div>
+      </section>
+    }
+    <h2>{{t('FHistory')}}</h2>
+    @for (e of v.history; track e.id) {
+      <article>
+        <strong>{{state(e.action)}} · {{time(e.recordedAt)}} UTC · <bdi>{{remedy(e.adjustmentId)}}</bdi></strong>
+        @if (e.actorId) { <p>{{t('FStaff')}} {{e.actorId}} · <bdi>{{e.reason}}</bdi></p> }
+        @if (e.mailOperation) { <p>X-LiliShop-Invoice-Operation · <bdi>{{e.mailOperation}}</bdi></p> }
+        @if (e.basis) { <p><bdi>{{e.basis}} · {{e.effectiveDate}} · {{e.period}}</bdi></p> }
+      </article>
+    }
+  } @else if (!order) {
+    <div class="actions">
+      <label>{{t('ROrder')}} <input type="number" min="1" [(ngModel)]="search" /></label>
+      <button mat-stroked-button [disabled]="!search" (click)="open(search)">{{t('FOpen')}}</button>
+    </div>
+    @for (r of rows(); track $index) {
+      <article>
+        <strong>{{t('ROrder')}} #{{r.orderId}} · <bdi>{{r.remedy}}</bdi> · {{state(r.state)}}</strong>
+        @if (r.pdfState && r.mailState) { <p>PDF · {{state(r.pdfState)}} · {{t('DMail')}} · {{state(r.mailState)}}</p> }
+        <button mat-button (click)="open(r.orderId)">{{t('FOpen')}}</button>
+      </article>
+    } @empty { @if (!busy()) { <p>{{t('NoMatches')}}</p> } }
+    <div class="actions">
+      <button mat-button [disabled]="!page" (click)="open(0,page-1)">{{t('FPrevious')}}</button>
+      <button mat-button [disabled]="rows().length!==40" (click)="open(0,page+1)">{{t('FNext')}}</button>
+    </div>
+  }
+</fieldset>
