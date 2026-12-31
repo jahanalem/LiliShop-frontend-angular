@@ -39,6 +39,7 @@
         <section>
           <h3>{{ text.Parcel | translate }} {{ $index + 1 }}</h3>
           <p>{{ text.DispatchedAt | translate }} · {{ parcel.dispatchedAt | date:'medium' }}</p>
+          <p class="parcel-delivery">{{ t('RParcel' + (parcel.deliveryStatus ?? 'Unknown')) }}</p>
           <p>{{ text.Carrier | translate }} · <bdi>{{ parcel.carrier }}</bdi></p>
           @if (parcel.trackingNumber) {
             <p>{{ text.TrackingNumber | translate }} · <bdi>{{ parcel.trackingNumber }}</bdi></p>

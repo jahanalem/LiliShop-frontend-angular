@@ -17,7 +17,43 @@ export interface ShippingProgress {
   issueReported: boolean;
 }
 
+export interface ParcelEvidence {
+  shipmentId: string;
+  status: string;
+  canRecord: boolean;
+  history: {
+    id: number;
+    supersedesId: number | null;
+    caseId: string | null;
+    actorType: string;
+    actorId: number | null;
+    status: string;
+    source: string;
+    occurredAt: string | null;
+    recordedAt: string;
+    reason: string;
+  }[];
+}
+
+export interface EvidenceRequest {
+  kind: 'delivery-evidence';
+  parcel: string;
+  command: {
+    commandId: string;
+    expectedOrderRevision: number;
+    expectedShipmentRevision: number;
+    supersedesId: number | null;
+    source: string;
+    status: 'Verified' | 'Disputed';
+    occurredAt: string | null;
+    reason: string;
+  };
+}
+
+export interface EvidenceReceipt { id: number; shipmentId: string; orderRevision: number }
+
 export type ParcelRequest =
+  | EvidenceRequest
   | { kind: 'begin-handover' | 'abort-handover' | 'unpack-void'; parcel: string; command: ParcelIdentity & {
       reason: string; token?: string; custodyVerified: boolean;
     } }
@@ -81,6 +117,8 @@ export interface ShipmentDetail {
 }
 
 export interface ShipmentPlan {
+  deliveryEvidenceEnabled?: boolean;
+  deliveries?: ParcelEvidence[];
   custodyHistory?: {id:number; shipmentId:string; actorId:number; action:string; recordedAt:string; reason:string}[];
   orderRevision?: number;
   fenced?: boolean;

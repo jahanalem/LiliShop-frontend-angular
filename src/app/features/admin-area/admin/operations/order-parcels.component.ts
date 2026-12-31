@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, Input, OnChanges, OnDestroy, output, signal } from '@angular/core';
+import { ParcelDeliveryComponent } from './parcel-delivery.component';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -12,7 +13,7 @@ import { OperationsBadgeComponent, OperationsDisplay, OperationsIdComponent, Ope
   selector: 'app-order-parcels',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, OperationsBadgeComponent,
+  imports: [ParcelDeliveryComponent, FormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, OperationsBadgeComponent,
     OperationsIdComponent, OperationsTextPipe],
   templateUrl: './order-parcels.component.html',
   styleUrls: ['./operations.scss', './order-parcels.component.scss'],
@@ -200,6 +201,17 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
     } });
   }
 
+  evidence(id: string) {
+    return this.plan()?.deliveries?.find(item => item.shipmentId === id);
+  }
+
+  record(command: Extract<ParcelRequest, { kind: 'delivery-evidence' }>) {
+    const plan = this.plan();
+    if (this.busy() || this.retry() || !plan?.deliveryEvidenceEnabled || !this.evidence(command.parcel)?.canRecord ||
+        command.command.expectedOrderRevision !== plan.orderRevision) return;
+    this.send(command);
+  }
+
   retryCommand(): void {
     const command = this.retry();
     if (command && !this.busy()) this.send(command);
@@ -218,19 +230,20 @@ export class OrderParcelsComponent extends OperationsDisplay implements OnChange
         this.changed.emit();
         this.busy.set(false);
         // Always reload the fence. A replayed begin receipt may refer to a now closed handover.
-        this.load(command.kind === 'begin-handover' ? 'CustodyReload' :
+        this.load(command.kind === 'delivery-evidence' ? 'RParcelSaved' : command.kind === 'begin-handover' ? 'CustodyReload' :
           'action' in result ? 'Parcel' + result.action : 'CustodyAborted');
       },
       error: error => {
         this.busy.set(false);
         if (error.status === 422) {
           this.retry.set(null);
-          const invalid = { 'begin-handover': 'CustodyInvalid', 'abort-handover': 'CustodyInvalid',
+          const invalid = { 'delivery-evidence': 'RParcelInvalid', 'begin-handover': 'CustodyInvalid', 'abort-handover': 'CustodyInvalid',
             'unpack-void': 'CustodyInvalid', manual: 'ParcelInvalid', remaining: 'ParcelInvalid', pack: 'PackingInvalid',
             dispatch: 'DispatchInvalid', 'dispatch-issue': 'IssueInvalid' };
           this.error.set(invalid[command.kind]);
         } else if (error.status === 409 || error.status === 404) {
-          this.load('ParcelConflict');
+          this.load(command.kind !== 'delivery-evidence' ? 'ParcelConflict' :
+            error.error?.code === 'delivery_evidence_disabled' ? 'RParcelPaused' : 'RParcelConflict');
         } else if (error.status === 0 || error.status >= 500 || error.status === 408) {
           // A lost response can follow a committed action. Only replay this exact command.
           this.retry.set(command);

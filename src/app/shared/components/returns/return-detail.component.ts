@@ -19,6 +19,7 @@ export class ReturnDetailComponent extends CaseWriter {
   status = 'Reported';
   occurred = '';
   source = '';
+  receiptSource = '';
   reference = '';
   parcel = '';
   get shipments() { return Array.from(new Set(this.balances.map(l=>l.shipmentId))); }
@@ -26,14 +27,15 @@ export class ReturnDetailComponent extends CaseWriter {
   save() {
     const occurredAt = this.iso(this.occurred);
     const shipmentId = this.kind==='Delivery' ? this.parcel : undefined;
-    if (!occurredAt && this.status==='Verified' || !this.reference.trim() || !this.source.trim() || shipmentId === '') {
+    const source = this.staff && this.kind==='Delivery' && this.status==='Verified' ? this.receiptSource : this.source;
+    if (!occurredAt && this.status==='Verified' || !this.reference.trim() || !source.trim() || shipmentId === '') {
       this.error.set('Invalid');
       return;
     }
     const last = this.detail.evidence.find(f => f.kind === this.kind && f.status !== 'Superseded' &&
       (f.shipmentId ?? undefined) === shipmentId);
     const request = {expectedRevision:this.detail.revision,
-      kind:this.kind, status:this.status, occurredAt, shipmentId, source:this.source,
+      kind:this.kind, status:this.status, occurredAt, shipmentId, source,
       reference:this.reference, supersedesId:last?.id};
     if (this.requireVerification) this.reviewed.emit({...request, commandId:crypto.randomUUID()});
     else this.submit(this.detail.id, 'evidence', request, this.staff, () => this.saved.emit());

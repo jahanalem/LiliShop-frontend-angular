@@ -9,6 +9,7 @@ export interface IOrderToCreate {
 
 export interface DispatchedParcel {
   dispatchedAt: string;
+  deliveryStatus?: 'Verified' | 'Disputed' | 'Reported' | 'Unknown';
   carrier: string;
   trackingNumber?: string | null;
   items: Pick<IOrderItem, 'productName' | 'sku' | 'variantDescription' | 'quantity'>[];

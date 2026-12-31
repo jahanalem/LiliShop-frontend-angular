@@ -124,6 +124,10 @@
               <p class="notice">{{ 'DispatchIssue' | opsText }} · <bdi>{{ entry.reason }}</bdi></p>
             }
           }
+          @if (evidence(parcel.id); as proof) {
+            <app-parcel-delivery [parcel]="parcel" [proof]="proof" [revision]="current.orderRevision"
+              [enabled]="!!current.deliveryEvidenceEnabled" [locked]="locked || !idle" (save)="record($event)" />
+          }
           @let reporting = parcel.state === 'Dispatched';
           @if (current.fenced && parcel.state === 'Packed') {
             @if (parcel.handoverToken) {

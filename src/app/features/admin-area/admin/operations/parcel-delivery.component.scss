@@ -1,0 +1,24 @@
+:host { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+summary { cursor: pointer; font-weight: 600; padding-block: .65rem; }
+li { margin-block-end: 1rem; }
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  gap: 1rem;
+  padding: 1rem;
+  min-inline-size: 0;
+  border: 1px solid var(--ls-border);
+  border-radius: .5rem;
+}
+label { display: grid; gap: .35rem; min-width: 0; }
+input, select {
+  color: inherit;
+  background: var(--ls-surface);
+  border: 1px solid var(--ls-border);
+  border-radius: .35rem;
+  padding: .6rem;
+  min-width: 0;
+  width: 100%;
+}
+summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid currentColor; }

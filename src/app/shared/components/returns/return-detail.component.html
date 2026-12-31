@@ -60,7 +60,7 @@
   @if (c.orderId) {
     <h4>{{t('Evidence')}}</h4>
     @for (e of c.evidence; track e.id) {
-      <p>{{t(e.kind)}} {{e.shipmentId}} · {{date(e.occurredAt)}} · {{t(e.status)}}
+      <p>{{t(e.kind)}} {{e.shipmentId}} · {{date(e.occurredAt)}} · {{t(e.status === 'Unknown' ? 'ParcelUnknown' : e.status)}}
         @if (staff) { · {{e.source}} · {{e.reference}} · {{e.actorId}} }
       </p>
     }
@@ -84,7 +84,16 @@
           @if (staff) { <option value="Verified">{{t('Verified')}}</option> }
         </select></label>
         <label>{{t('Occurred')}}<input type="datetime-local" step="1" [(ngModel)]="occurred"></label>
-        <label>{{t('Source')}}<input maxlength="80" [(ngModel)]="source"></label>
+        @if (staff && kind==='Delivery' && status==='Verified') {
+          <label>{{t('Source')}}<select [(ngModel)]="receiptSource">
+            <option value="">{{t('ParcelChoose')}}</option>
+            <option value="CarrierProof">{{t('ParcelCarrierProof')}}</option>
+            <option value="RecipientRecord">{{t('ParcelRecipientRecord')}}</option>
+          </select></label>
+          <p>{{t('ParcelGuidance')}}</p>
+        } @else {
+          <label>{{t('Source')}}<input maxlength="80" [(ngModel)]="source"></label>
+        }
         <label>{{t('Proof')}}<input maxlength="300" [(ngModel)]="reference"></label>
       </fieldset>
       <button mat-flat-button (click)="save()" [disabled]="busy()">{{t('Save')}}</button>

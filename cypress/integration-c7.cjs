@@ -69,7 +69,7 @@ async function run() {
       config:{baseUrl:'http://127.0.0.1:'+server.address().port,screenshotOnRunFailure:false,
         video:false,trashAssetsBeforeRuns:false,blockHosts:['*.stripe.com','stripe.com','*.googleapis.com','*.gstatic.com','*.google.com','*.facebook.com','*.cloudinary.com']}
     });
-    if (result.failures || result.totalPassed!==22 || result.totalFailed || result.totalSkipped || result.totalPending) throw Error('C7 checks incomplete');
+    if (result.failures || result.totalPassed!==23 || result.totalFailed || result.totalSkipped || result.totalPending) throw Error('C7 checks incomplete');
   } finally {
     server.close();
     server.closeAllConnections();

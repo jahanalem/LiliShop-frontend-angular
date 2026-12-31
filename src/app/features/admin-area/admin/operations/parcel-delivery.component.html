@@ -1,0 +1,57 @@
+@let evidence = proof();
+<strong class="delivery-status">{{ ('RParcel' + evidence.status) | opsText }}</strong>
+@if (evidence.history.length) {
+  <details>
+    <summary>{{ 'RParcelHistory' | opsText }} ({{ evidence.history.length }})</summary>
+    <ol>
+      @for (event of evidence.history; track event.id; let current = $first) {
+        <li>
+          <bdi>#{{ event.id }}</bdi> · {{ ('RParcel' + event.status) | opsText }}
+          @if (!current) { · {{ 'RSuperseded' | opsText }} }
+          · {{ ('RParcel' + event.actorType) | opsText }} @if (event.actorId) { <bdi>#{{ event.actorId }}</bdi> }
+          <div>{{ 'RParcelRecorded' | opsText }} · <bdi>{{ time(event.recordedAt) }} UTC</bdi></div>
+          @if (event.occurredAt) {
+            <div>{{ 'ROccurred' | opsText }} · <bdi>{{ localTime(event.occurredAt) }}</bdi></div>
+          }
+          <div>{{ 'RSource' | opsText }} · <bdi>{{ sourceText(event.source) }}</bdi></div>
+          <bdi>{{ event.reason }}</bdi>
+        </li>
+      }
+    </ol>
+  </details>
+}
+@if (enabled() && evidence.canRecord) {
+  <details class="delivery-entry">
+    <summary>{{ (evidence.history.length ? 'RParcelCorrect' : 'RParcelRecord') | opsText }}</summary>
+    <p>{{ 'RParcelGuidance' | opsText }}</p>
+    <form (ngSubmit)="submit()" autocomplete="off">
+      <fieldset [disabled]="locked()">
+        <legend>{{ 'REvidence' | opsText }}</legend>
+        <label>{{ 'RStatus' | opsText }}
+          <select name="decision" [(ngModel)]="status">
+            <option value="Verified">{{ 'RParcelVerify' | opsText }}</option>
+            <option value="Disputed">{{ 'RParcelDispute' | opsText }}</option>
+          </select>
+        </label>
+        @if (status === 'Verified') {
+          <label>{{ 'RSource' | opsText }}
+            <select name="source" required [(ngModel)]="source">
+              <option value="">{{ 'RParcelChoose' | opsText }}</option>
+              <option value="CarrierProof">{{ 'RParcelCarrierProof' | opsText }}</option>
+              <option value="RecipientRecord">{{ 'RParcelRecipientRecord' | opsText }}</option>
+            </select>
+          </label>
+          <label>{{ 'ROccurred' | opsText }}
+            <input name="occurred" required type="datetime-local" step="1" [(ngModel)]="occurred">
+          </label>
+        }
+        <label>{{ 'RParcelReason' | opsText }}
+          <input name="reason" required maxlength="300" [(ngModel)]="reason">
+        </label>
+        <button mat-flat-button type="submit" [disabled]="locked() || !valid()">
+          {{ (status === 'Verified' ? 'RParcelVerify' : 'RParcelDispute') | opsText }}
+        </button>
+      </fieldset>
+    </form>
+  </details>
+}

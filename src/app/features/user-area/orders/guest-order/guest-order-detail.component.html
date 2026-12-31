@@ -19,6 +19,7 @@
   <p>{{ shipping[order.shippingStatus ?? 'HistoryUnavailable'] | translate }}</p>
   @for (parcel of order.parcels; track $index) {
     <h3>{{ shipping.Parcel | translate }} {{ $index + 1 }}</h3>
+    <p class="parcel-delivery">{{ delivery(parcel.deliveryStatus) }}</p>
     <p>{{ shipping.DispatchedAt | translate }} · <bdi>{{ parcel.dispatchedAt | date:'medium' }}</bdi></p>
     <p>{{ shipping.Carrier | translate }} · <bdi>{{ parcel.carrier }}</bdi></p>
     @if (parcel.trackingNumber) {

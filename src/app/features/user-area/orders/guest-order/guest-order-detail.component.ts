@@ -3,6 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { catchError, of } from 'rxjs';
+import { operationsText } from 'src/app/core/i18n/operations-text';
+import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { TranslatePipe } from 'src/app/core/i18n/translate.pipe';
 import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 import type { Correction } from 'src/app/core/services/corrections.service';
@@ -39,6 +41,8 @@ export class GuestOrderDetailComponent {
   readonly action = output<OrderAction>();
   readonly download = output<GuestDocument>();
   readonly labels = TranslationKeys.GuestOrder;
+  private readonly translations = inject(TranslationService);
+  delivery(status?: string) { return operationsText(this.translations, 'RParcel' + (status ?? 'Unknown')); }
   readonly shipping = TranslationKeys.Orders;
   readonly invoiceText = TranslationKeys.Invoice.Pdf;
   readonly correction = (doc:Pick<Correction,'id'>) => this.download.emit({correction:doc.id});
