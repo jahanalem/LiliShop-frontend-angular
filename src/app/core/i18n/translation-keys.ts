@@ -423,6 +423,8 @@ export const TranslationKeys = {
       Unavailable: 'Checkout.Payment.Unavailable',
       Uncertain: 'Checkout.Payment.Uncertain',
       Waiting: 'Checkout.Payment.Waiting',
+      WalletClosed: 'Checkout.Payment.WalletClosed',
+      WalletHint: 'Checkout.Payment.WalletHint',
     },
     SaveDefaultAddress: 'Checkout.SaveDefaultAddress',
     ShippingAddress: 'Checkout.ShippingAddress',

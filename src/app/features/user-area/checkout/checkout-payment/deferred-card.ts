@@ -1,10 +1,10 @@
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js';
 import { stripeLocale } from 'src/app/core/helpers/stripe-utils';
-import type { CheckoutInput, CheckoutView } from 'src/app/shared/models/checkout';
+import type { CheckoutInput, CheckoutView, PaymentProfile } from 'src/app/shared/models/checkout';
 import { sameFinancials, validSummary } from 'src/app/shared/models/financial-summary';
 
 // A restored pre-D1a fingerprint has no cents field. Use the server's retained view in that case.
-export function cardTerms(input: CheckoutInput | null, retained?: CheckoutView | null) {
+export function cardTerms(input: CheckoutInput | null, retained?: CheckoutView | null, offered?: PaymentProfile) {
   if (!input) return null;
   const quote = input.shippingQuote;
   const offer = retained ?? quote;
@@ -18,7 +18,17 @@ export function cardTerms(input: CheckoutInput | null, retained?: CheckoutView |
           (quote.totalMinor != null && quote.totalMinor !== amount) ||
           (quote.financialHash ?? null) !== (retained.financialHash ?? null) ||
           !sameFinancials(quote.financial, retained.financial)))))) return null;
-  return { amount, currency: offer.currency, key: JSON.stringify([input, amount, offer.currency, offer.financialHash]) };
+  // An older retained purchase is card-only even on a newly enabled host.
+  const profile = retained ? retained.paymentProfile : offered;
+  if (!knownProfile(profile) || !knownProfile(offered)) return null;
+  const presented = profile === 'both-v1' ? offered :
+    offered === 'both-v1' || offered === profile ? profile : undefined;
+  return { amount, currency: offer.currency, profile, presented,
+    key: JSON.stringify([input, amount, offer.currency, offer.financialHash, profile, presented]) };
+}
+
+export function knownProfile(value: unknown): boolean {
+  return value === undefined || value === 'apple-v1' || value === 'google-v1' || value === 'both-v1';
 }
 
 export class DeferredCard {
@@ -33,8 +43,10 @@ export class DeferredCard {
       appearance: { theme: dark ? 'night' : 'stripe', variables: { fontSizeBase: '16px' } }
     });
     if (typeof this.elements.submit !== 'function') throw new Error('Payment form unavailable');
+    const apple = terms.presented === 'apple-v1' || terms.presented === 'both-v1';
+    const google = terms.presented === 'google-v1' || terms.presented === 'both-v1';
     this.field = this.elements.create('payment', {
-      wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+      wallets: { applePay: apple ? 'auto' : 'never', googlePay: google ? 'auto' : 'never', link: 'never' },
       fields: { billingDetails: { name: 'never' } }
     });
   }

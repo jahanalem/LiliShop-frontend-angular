@@ -6,6 +6,8 @@
       {{ paymentText('CheckFailed') }}
     } @else if (availability() === 'checking') {
       {{ paymentText('CheckingAvailability') }}
+    } @else if (protectedProfile() && paymentForm() === 'ready') {
+      {{ paymentText('Changed') }}
     } @else if (paymentForm() === 'unavailable') {
       {{ paymentText('Unavailable') }}
     } @else {
@@ -19,6 +21,9 @@
 }
 <fieldset class="payment-form" [disabled]="paymentFieldsDisabled()">
   <app-text-input [label]="TranslationKeys.Checkout.NameOnCard | translate" [field]="checkoutForm().payment.nameOnCard"></app-text-input>
+  @if (walletOffered()) {
+    <p>{{ paymentText('WalletHint') }}</p>
+  }
 
   <div #paymentElement class="deferred-card" [hidden]="!elementOrigin()"
       [attr.inert]="loading() || paymentFieldsDisabled() || submissionBlocked() ? '' : null"></div>

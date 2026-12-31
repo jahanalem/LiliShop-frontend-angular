@@ -40,7 +40,10 @@ export type DeliveryPlan =
   | { kind: 'unavailable' | 'quoted' }
   | { kind: 'saved'; input: CheckoutInput; view: CheckoutView };
 
+export type PaymentProfile = 'apple-v1' | 'google-v1' | 'both-v1';
+
 export interface CheckoutView {
+  paymentProfile?: PaymentProfile;
   totalMinor?: number;
   financialHash?: string | null;
   canRequestCancellation?: boolean;
@@ -56,4 +59,4 @@ export interface CheckoutConfirmation {
   instruction?: 'Collect' | 'Wait' | 'Review';
 }
 
-export interface CheckoutPaymentConfiguration { publishableKey: string; cardElementOrigin?: string; }
+export interface CheckoutPaymentConfiguration { publishableKey: string; cardElementOrigin?: string; paymentProfile?: PaymentProfile; }

@@ -2,7 +2,7 @@ import { sameFinancials } from 'src/app/shared/models/financial-summary';
 import { BasketService } from './basket.service';
 import { AccountService } from './account.service';
 import {
-  CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView,
+  CheckoutInput, CheckoutView, CheckoutConfirmation, CheckoutPaymentConfiguration, PaymentProfile, DeliveryPlan, ShippingQuoteInput, ShippingQuoteView,
 } from 'src/app/shared/models/checkout';
 import { normalizeDeliveryCountryCode } from 'src/app/shared/models/delivery-country';
 
@@ -120,7 +120,7 @@ export class CheckoutService {
     return availability?.canStart === true && mode.kind === 'quoted';
   }
 
-  prepareCheckout(input: CheckoutInput, separateFrom?: CheckoutView | null, origin?: string): Observable<CheckoutView> {
+  prepareCheckout(input: CheckoutInput, separateFrom?: CheckoutView | null, origin?: string, profile?: PaymentProfile): Observable<CheckoutView> {
     return from(this.storageKey()).pipe(switchMap(key => {
       const normalized = this.normalize(input);
       const fingerprint = JSON.stringify(normalized);
@@ -132,23 +132,23 @@ export class CheckoutService {
           throw { error: { code: 'checkout_input_changed' } };
         }
         this.checkTerms(saved, separateFrom);
-        return this.startOrResume(key, { requestKey: quote.requestKey, fingerprint, checkoutId: null }, normalized, origin);
+        return this.startOrResume(key, { requestKey: quote.requestKey, fingerprint, checkoutId: null }, normalized, origin, profile);
       }
       if (separateFrom && (!saved || saved.fingerprint !== fingerprint)) {
         throw { error: { code: 'checkout_input_changed' } };
       }
       if (saved && JSON.stringify(this.normalize(JSON.parse(saved.fingerprint))) !== fingerprint) {
         if (saved.checkoutId) throw { error: { code: 'checkout_input_changed' } };
-        return this.resolveBeforeChange(key, saved, normalized, origin);
+        return this.resolveBeforeChange(key, saved, normalized, origin, profile);
       }
 
       return this.startOrResume(key, saved ?? {
         requestKey: input.shippingQuote?.requestKey ?? crypto.randomUUID(), fingerprint, checkoutId: null
-      }, normalized, origin);
+      }, normalized, origin, profile);
     }));
   }
 
-  private resolveBeforeChange(key: string, saved: SavedCheckout, input: CheckoutInput, origin?: string): Observable<CheckoutView> {
+  private resolveBeforeChange(key: string, saved: SavedCheckout, input: CheckoutInput, origin?: string, profile?: PaymentProfile): Observable<CheckoutView> {
     // Look up a lost start response without preparing the old basket or creating an intent.
     return this.resolve(saved).pipe(
       switchMap(result => from(this.storageKey()).pipe(map(ownerKey => {
@@ -174,7 +174,7 @@ export class CheckoutService {
           throw { error: { code: 'checkout_outcome_uncertain' } };
         }
         const replacement = {requestKey, fingerprint: JSON.stringify(input), checkoutId: null};
-        return this.startOrResume(key, replacement, input, origin).pipe(tap({error: error => {
+        return this.startOrResume(key, replacement, input, origin, profile).pipe(tap({error: error => {
           // The original start may have committed between lookup and submit.
           // Keep its exact input recoverable without overwriting another tab's newer status.
           if (requestKey === saved.requestKey && error?.status === 409 && error.error?.code === 'request_key_conflict'
@@ -206,13 +206,15 @@ export class CheckoutService {
       `${request.url}/resolve`, request.body, this.checkoutOptions());
   }
 
-  private startOrResume(key: string, identity: SavedCheckout, input: CheckoutInput, origin?: string): Observable<CheckoutView> {
+  private startOrResume(key: string, identity: SavedCheckout, input: CheckoutInput, origin?: string, profile?: PaymentProfile): Observable<CheckoutView> {
     const request = this.request(input, identity.requestKey);
+    if (profile && (!origin || !input.shippingQuote)) throw { error: { code: 'payment_form_changed' } };
+    const startUrl = profile ? request.url + '/wallet/' + encodeURIComponent(profile) : request.url;
     // Persist before the first HTTP request. An absent response never means the server did nothing.
     if (!identity.checkoutId) localStorage.setItem(key, JSON.stringify(identity));
     const result = identity.checkoutId
       ? this.http.post<CheckoutView>(`${this.baseUrl}checkout/${identity.checkoutId}/resume`, {}, this.checkoutOptions(origin))
-      : this.http.post<CheckoutView>(request.url, request.body, this.checkoutOptions(origin));
+      : this.http.post<CheckoutView>(startUrl, request.body, this.checkoutOptions(origin));
     return result.pipe(tap({
       next: view => this.saveResponse(key, identity, view),
       error: error => {
@@ -299,8 +301,9 @@ export class CheckoutService {
       return this.startOrResume(key, saved, JSON.parse(saved.fingerprint));
     }));
   }
-  confirmation(id: string, element?: CheckoutView): Observable<CheckoutConfirmation> {
+  confirmation(id: string, element?: CheckoutView, presentedProfile?: PaymentProfile): Observable<CheckoutConfirmation> {
     const body = element ? {
+      ...(element.paymentProfile ? { paymentProfile: element.paymentProfile, presentedProfile } : {}),
       attemptId: element.attemptId, shippingQuoteId: element.shippingQuoteId, financialHash: element.financialHash,
       currency: element.currency, totalMinor: element.totalMinor, origin: location.origin
     } : {};

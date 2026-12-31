@@ -1,6 +1,6 @@
 // Run against the loopback HTTPS production bundle with the real PaymentReturn middleware.
 // The SDK is replaced before the consent loader can append a script. Block external hosts as well.
-describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
+describe('Isolated card and wallet pilot', { scrollBehavior: 'center' }, () => {
   const checkout = '03670d39-60c3-4f4b-af3d-7cf8e588af15';
   const base = { totalMinor: 3625, currency: 'eur', subtotal: 30, shipping: 6.25, total: 36.25 };
   const basket = { id: 'isolated-basket', items: [
@@ -11,14 +11,18 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
   const root = 'app-checkout-payment';
   const submit = root + ' button[mat-raised-button]';
 
-  function install(scenario: 'legacy' | 'paid' | 'decline' | 'pending' | 'review' | 'lost' | 'return' | 'other', lang = 'en') {
+  function install(scenario: 'legacy' | 'paid' | 'decline' | 'pending' | 'review' | 'lost' | 'return' | 'other' |
+    'apple' | 'google' | 'fallback' | 'dismiss' | 'interrupted', lang = 'en') {
     const origin = Cypress.config('baseUrl')!;
     expect(origin).to.match(/^https:\/\/localhost:\d+$/);
     const expiresAt = new Date(Date.now() + 600000).toISOString();
-    const view = { ...base, id: checkout, attemptId: 'original', orderId: 32, shippingQuoteId: 'offer', expiresAt };
+    const paymentProfile = scenario === 'apple' || scenario === 'dismiss' ? 'apple-v1' :
+      scenario === 'google' || scenario === 'interrupted' ? 'google-v1' : scenario === 'fallback' ? 'both-v1' : undefined;
+    const selected = paymentProfile === 'apple-v1' ? 'apple_pay' : paymentProfile === 'google-v1' ? 'google_pay' : 'card';
+    const view = { ...base, id: checkout, attemptId: 'original', orderId: 32, shippingQuoteId: 'offer', expiresAt, paymentProfile };
     const calls = { mounts: 0, scripts: 0, submit: 0, start: 0, permission: 0, confirmed: 0, reads: 0, legacy: 0 };
     let pilot = scenario !== 'legacy';
-    const verified = () => ['legacy', 'paid', 'return'].includes(scenario) && calls.reads > 1;
+    const verified = () => ['legacy', 'paid', 'return', 'apple', 'google', 'fallback'].includes(scenario) && calls.reads > 1;
     cy.intercept('**/api/**', req => {
       const path = new URL(req.url).pathname.slice(5);
       if (path === 'basket') return req.reply({ body: basket });
@@ -27,8 +31,9 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
           ...base, id: 'offer', requestKey: 'stable', deliveryMethodId: 1, ruleVersion: 'test',
           service: 'standard', expiresAt, lines: [{ productId: 1, variantId: 7, quantity: 1, unitPriceMinor: 3000 }]
         } });
-        if (path === 'checkout/quoted') {
+        if (path === 'checkout/quoted' + (paymentProfile ? '/wallet/' + paymentProfile : '')) {
           calls.start++;
+          expect(req.body.purchase.shipToAddress.street).to.equal(address.street);
           expect(req.body.purchase.requestKey).to.equal('stable');
           expect(req.headers['x-card-element-origin']).to.equal(pilot ? origin : undefined);
           return req.reply({ body: { ...view, state: 'Ready' } });
@@ -42,6 +47,7 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
           expect(pilot).to.equal(true);
           calls.permission++;
           expect(req.body).to.include({ attemptId: 'original', currency: 'eur', totalMinor: 3625, origin });
+          if (paymentProfile) expect(req.body).to.include({ paymentProfile, presentedProfile: paymentProfile });
           if (scenario === 'lost') return req.reply({ statusCode: 503, body: { code: 'checkout_temporarily_unavailable' } });
           const wait = scenario === 'pending' || scenario === 'review';
           return req.reply({ body: {
@@ -64,12 +70,13 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
         case 'checkout/shipping-mode': return req.reply({ body: { requiresQuote: true } });
         case 'checkout/availability': return req.reply({ body: { canStart: true } });
         case 'checkout/payment-configuration': return req.reply({ body: {
-          publishableKey: 'pk_test_synthetic', ...(pilot ? { cardElementOrigin: origin } : {})
+          publishableKey: 'pk_test_synthetic', ...(pilot ? { cardElementOrigin: origin, paymentProfile } : {})
         } });
         case 'checkout/' + checkout:
           calls.reads++;
           if (scenario === 'other') return req.reply({ statusCode: 404, body: { code: 'checkout_not_found' } });
-          return req.reply({ body: { ...view, state: verified() ? 'PaymentVerified' : 'Ready' } });
+          return req.reply({ body: { ...view, state: verified() ? 'PaymentVerified' :
+            scenario === 'interrupted' ? 'Verifying' : 'Ready' } });
         case 'fulfillment/orders/32': return req.reply({ body: { processing: 'Complete', email: 'Accepted' } });
         default: return req.reply({ body: [] });
       }
@@ -106,7 +113,11 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
                 expect(options.amount).to.equal(3625);
                 expect(options.captureMethod).to.equal('automatic');
                 expect(options.locale).to.equal(lang === 'fa' ? 'en' : lang);
-                expect(presentation.wallets).to.deep.equal({ applePay: 'never', googlePay: 'never', link: 'never' });
+                expect(presentation.wallets).to.deep.equal({
+                  applePay: paymentProfile === 'apple-v1' || paymentProfile === 'both-v1' ? 'auto' : 'never',
+                  googlePay: paymentProfile === 'google-v1' || paymentProfile === 'both-v1' ? 'auto' : 'never',
+                  link: 'never'
+                });
                 const events: Record<string, (arg?: unknown) => void> = {};
                 return {
                   on: (key: string, callback: () => void) => events[key] = callback,
@@ -114,7 +125,7 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
                     calls.mounts++;
                     node.textContent = 'Synthetic card';
                     events.ready();
-                    events.change({ complete: true, value: { type: 'card' } });
+                    events.change({ complete: true, value: { type: selected, billingDetails: { address: { country: 'XX' } } } });
                   },
                   update() {}, focus() {}, destroy() {}
                 };
@@ -134,7 +145,9 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
               expect(args.redirect).to.equal('if_required');
               expect(args.confirmParams.return_url).to.equal(origin + '/payments/return');
               expect(args.confirmParams.payment_method_data.billing_details.name).to.equal('Test Buyer');
-              return scenario === 'decline' ? { error: { message: 'D1A_CANARY' } } : { paymentIntent: { status: 'succeeded' } };
+              if (scenario === 'interrupted') throw new Error('D1A_CANARY');
+              return scenario === 'decline' || scenario === 'dismiss'
+                ? { error: { message: 'D1A_CANARY' } } : { paymentIntent: { status: 'succeeded' } };
             }
           }) });
           return child;
@@ -195,6 +208,37 @@ describe('D1a isolated card pilot', { scrollBehavior: 'center' }, () => {
     cy.then(() => expect(calls).to.include({ scripts: 1, legacy: 3, mounts: 0, submit: 0, start: 1, permission: 1, confirmed: 1 }));
     clean();
   });
+
+  for (const [scenario, language] of [['apple', 'de'], ['google', 'fa'], ['fallback', 'ar']] as const) {
+    it('D1b authorizes one simulated ' + scenario + ' collection and waits for verification', () => {
+      const { calls } = install(scenario, language);
+      pay();
+      cy.get(submit).should('be.disabled');
+      if (language !== 'de') cy.get('html').should('have.attr', 'dir', 'rtl');
+      cy.location('pathname').should('eq', '/checkout/success');
+      cy.then(() => {
+        expect(calls).to.include({ scripts: 1, mounts: 1, submit: 1, start: 1, permission: 1, confirmed: 1, legacy: 0 });
+        expect(calls.reads).to.be.greaterThan(1);
+      });
+      clean();
+    });
+  }
+
+  for (const scenario of ['dismiss', 'interrupted'] as const) {
+    it('D1b preserves the checkout across ' + scenario + ' and rollback without cancellation', () => {
+      const { calls, rollback } = install(scenario);
+      pay();
+      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      if (scenario === 'interrupted') cy.get(submit).should('be.disabled');
+      clean();
+      cy.then(rollback);
+      cy.reload();
+      cy.wrap(calls).its('legacy').should('eq', 3);
+      cy.get(submit).should('be.disabled');
+      cy.then(() => expect(calls).to.include({ scripts: 2, start: 1, permission: 1, confirmed: 1 }));
+      clean();
+    });
+  }
 
   it('submits once and waits for verified status before navigation', () => {
     const { calls } = install('paid');

@@ -1,6 +1,6 @@
 import { AccountService } from 'src/app/core/services/account.service';
 import { identityChanged } from 'src/app/core/services/workflow.service';
-import { cardTerms, DeferredCard } from './deferred-card';
+import { cardTerms, DeferredCard, knownProfile } from './deferred-card';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { operationsText } from 'src/app/core/i18n/operations-text';
 import { TextInputComponent } from 'src/app/shared/components/text-input/text-input.component';
@@ -11,7 +11,7 @@ import type { Stripe, StripeCardCvcElement, StripeCardExpiryElement, StripeCardN
 import { AfterViewInit, ChangeDetectionStrategy, Component, computed, DOCUMENT, effect, ElementRef, inject, Injector, input, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { lastValueFrom, Subscription, timer, exhaustMap, take, filter, timeout, switchMap, map, of, tap, takeUntil, Subject } from 'rxjs';
-import { CheckoutView } from 'src/app/shared/models/checkout';
+import { CheckoutView, PaymentProfile } from 'src/app/shared/models/checkout';
 import { CheckoutShipping } from '../checkout-shipping';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { canUseStripe, forgetReturn, getStripeInstance, rememberReturn } from 'src/app/core/helpers/stripe-utils';
@@ -24,6 +24,8 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 
 // Preserve useful copy while a previous catalog version is still cached.
 const paymentFallback = {
+  "WalletHint": "Wallets appear only when available. You can also pay by card.",
+  "WalletClosed": "Payment was interrupted. Check the saved status before trying again.",
   "Invalid": "Check your card details and try again.",
   "Failed": "Card confirmation failed. Check the saved status before retrying.",
   "Changed": "Your checkout changed. Review the saved purchase before paying.",
@@ -76,6 +78,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   cardErrors: string | null = null;
   private readonly elementHost = viewChild.required<ElementRef<HTMLElement>>('paymentElement');
   readonly elementOrigin = signal<string | null>(null);
+  private readonly offeredProfile = signal<PaymentProfile | undefined>(undefined);
+  readonly walletOffered = computed(() => !!this.currentTerms()?.presented);
   readonly elementComplete = signal(false);
   readonly elementError = signal('');
   private readonly invalidated = new Subject<void>();
@@ -85,7 +89,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   private generation = 0;
   private readonly currentTerms = computed(() => {
     if (!this.elementOrigin()) return null;
-    return cardTerms(this.shipping.input(), this.shipping.saved()?.view);
+    return cardTerms(this.shipping.input(), this.shipping.saved()?.view, this.offeredProfile());
   }, { equal: (a, b) => a?.key === b?.key });
 
   cardHandler = this.onChange.bind(this);
@@ -100,7 +104,12 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   readonly statusMessage = signal('');
   readonly availability = signal<'checking' | 'paused' | 'unavailable' | 'ready'>('checking');
   readonly paymentForm = signal<'loading' | 'unavailable' | 'ready'>('loading');
-  readonly paymentFieldsDisabled = computed(() => this.availability() !== 'ready' || this.paymentForm() !== 'ready');
+  // A full pilot rollback leaves the v3 client read-only for a profiled purchase.
+  // Turning off just the wallets still permits the bound Clover card fallback.
+  readonly protectedProfile = computed(() => !!this.checkout()?.paymentProfile &&
+    (!this.elementOrigin() || !knownProfile(this.checkout()?.paymentProfile)));
+  readonly paymentFieldsDisabled = computed(() => this.availability() !== 'ready' ||
+    this.paymentForm() !== 'ready' || this.protectedProfile());
   private differentCheckoutId?: string;
   readonly lookupFailed = signal(false);
   private retained?: Subscription;
@@ -241,7 +250,10 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       form.field.on('change', event => {
         if (form !== this.deferred) return;
         this.elementError.set('');
-        if (event.value.type !== 'card') return this.failForm();
+        const type = event.value.type;
+        const profile = form.terms.presented;
+        if (type !== 'card' && !(type === 'apple_pay' && (profile === 'apple-v1' || profile === 'both-v1')) &&
+            !(type === 'google_pay' && (profile === 'google-v1' || profile === 'both-v1'))) return this.failForm();
         this.elementComplete.set(event.complete);
       });
       form.field.mount(this.elementHost().nativeElement);
@@ -252,6 +264,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.resetDeferred();
     this.stripe = undefined;
     this.elementOrigin.set(null);
+    this.offeredProfile.set(undefined);
     this.cardNumberValid.set(false);
     this.cardExpiryValid.set(false);
     this.cardCvcValid.set(false);
@@ -292,6 +305,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.paymentFormRequest = this.checkoutService.paymentConfiguration().pipe(
       switchMap(config => {
         const key = config?.publishableKey;
+        if (!knownProfile(config?.paymentProfile) || (config?.paymentProfile && !config.cardElementOrigin))
+          throw new Error('Payment form unavailable');
         if (typeof key !== 'string' || !/^pk_test_[A-Za-z0-9]+$/.test(key)) throw new Error('Payment form configuration unavailable');
         if (config.cardElementOrigin != null && (location.protocol !== 'https:' ||
             config.cardElementOrigin !== location.origin || location.hostname !== 'localhost'))
@@ -308,6 +323,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         if (!config.cardElementOrigin) this.mountCardElements(config.publishableKey);
         else {
           this.stripe = getStripeInstance(config.publishableKey);
+          this.offeredProfile.set(config.paymentProfile);
           this.elementOrigin.set(config.cardElementOrigin);
         }
       })
@@ -399,6 +415,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
     this.loading.set(true);
     this.lookupFailed.set(false);
+    let confirming: string | undefined;
     try {
       const selected = this.shipping.input();
       if (!selected || !this.shipping.isCurrent(selected, this.checkoutForm().address().value())) {
@@ -422,14 +439,18 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         if (!stillCurrent()) return;
       }
       const prepared = await lastValueFrom(this.checkoutService.prepareCheckout(selected, this.shipping.separateFrom(),
-        this.elementOrigin() ?? undefined).pipe(timeout(60000), takeUntil(this.invalidated)));
+        this.elementOrigin() ?? undefined, form?.terms.profile).pipe(timeout(60000), takeUntil(this.invalidated)));
 
       // Polling can observe a protected state before an earlier request returns.
       if (this.destroyed || this.submissionBlocked()) return;
       this.differentCheckoutId = undefined;
       this.acceptStatus(prepared);
       const current = stillCurrent();
-      if (form && cardTerms(selected, prepared)?.key !== form.terms.key)
+      if (prepared.paymentProfile !== form?.terms.profile) {
+        this.shipping.remember(selected, prepared);
+        throw { error: { code: 'payment_form_changed' } };
+      }
+      if (form && cardTerms(selected, prepared, this.offeredProfile())?.key !== form.terms.key)
         throw { error: { code: 'shipping_terms_mismatch' }, savedCheckout: prepared };
       this.shipping.remember(selected, prepared);
       if (prepared.state !== 'Ready') {
@@ -444,13 +465,15 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       }
 
       const issued = performance.now();
-      const permission = form ? this.checkoutService.confirmation(prepared.id, prepared) :
-        this.checkoutService.confirmation(prepared.id);
+      const permission = !form ? this.checkoutService.confirmation(prepared.id) :
+        prepared.paymentProfile ? this.checkoutService.confirmation(prepared.id, prepared, form.terms.presented) :
+          this.checkoutService.confirmation(prepared.id, prepared);
       const confirmation = await lastValueFrom(permission.pipe(timeout(30000), takeUntil(this.invalidated)));
       if (this.destroyed || this.submissionBlocked()) return;
       const view = confirmation.checkout;
       if (view.id !== prepared.id || view.attemptId !== prepared.attemptId ||
-          (form && cardTerms(selected, view)?.key !== form.terms.key)) {
+          view.paymentProfile !== prepared.paymentProfile ||
+          (form && cardTerms(selected, view, this.offeredProfile())?.key !== form.terms.key)) {
         this.failForm();
         this.statusMessage.set(this.paymentText('Changed'));
         return;
@@ -469,6 +492,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         return;
       }
       if (form) rememberReturn(prepared.id);
+      confirming = prepared.id;
       const result = await (form ? stripe.confirmPayment({
         elements: form.elements, clientSecret: confirmation.clientSecret, redirect: 'if_required',
         confirmParams: {
@@ -480,7 +504,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       }));
       if (this.destroyed || generation !== this.generation || this.submissionBlocked()) return;
       if (result.error) {
-        this.notificationService.showError(this.paymentText('Failed'));
+        this.notificationService.showError(this.paymentText(form?.terms.presented ? 'WalletClosed' : 'Failed'));
       } else {
         this.confirmationPending.set(true);
       }
@@ -488,7 +512,14 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       this.statusMessage.set(this.paymentText('Checking'));
       this.pollStatus(prepared.id);
     } catch (error: any) {
-      if (this.destroyed || this.submissionBlocked()) return;
+      if (this.destroyed || generation !== this.generation || this.submissionBlocked()) return;
+      if (confirming && form?.terms.profile) {
+        // A dismissed or interrupted sheet is never an instruction to cancel the checkout.
+        this.confirmationPending.set(true);
+        this.statusMessage.set(this.paymentText('WalletClosed'));
+        this.pollStatus(confirming);
+        return;
+      }
       const code = error?.error?.code;
       if (code === 'payment_form_changed') {
         this.failForm();
