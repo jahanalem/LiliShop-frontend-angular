@@ -6,6 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { Subject, catchError, combineLatest, of, startWith, switchMap, timer } from 'rxjs';
 import { WorkflowService, WorkPage, WorkRow } from 'src/app/core/services/workflow.service';
 import { OperationsNavComponent, OperationsDisplay } from './operations-ui';
+import { validWorkflowScope } from './workflow-outlet.component';
 
 @Component({
   standalone:true, imports:[OperationsNavComponent,FormsModule,RouterLink,MatButtonModule],
@@ -24,6 +25,8 @@ export class WorkflowQueueComponent extends OperationsDisplay {
   readonly error = signal('');
   filter = '';
   order?:number;
+  editedOrder?:number|null;
+  private page = 0;
   context = {};
 
   constructor() {
@@ -36,9 +39,10 @@ export class WorkflowQueueComponent extends OperationsDisplay {
         this.stale.set(false);
         this.filter = q.get('filter') ?? 'Overdue';
         this.order = q.has('order') ? Number(q.get('order')) : undefined;
-        const page = Number(q.get('page') ?? 0);
-        if (!this.filters.includes(this.filter) || !Number.isSafeInteger(page) || page<0 ||
-          this.order!=null && (!Number.isSafeInteger(this.order) || this.order<1)) {
+        this.editedOrder = this.order;
+        this.context = {};
+        const page = this.page = Number(q.get('page') ?? 0);
+        if (!validWorkflowScope(q) || !this.filters.includes(this.filter)) {
           this.error.set('InvalidFilters');
           return of(null);
         }
@@ -49,8 +53,10 @@ export class WorkflowQueueComponent extends OperationsDisplay {
         }));
       }),takeUntilDestroyed(destroy)
     ).subscribe(v=>{
-      if (!v) return;
-      if (v.filter!==this.filter || !Array.isArray(v.rows) || !Number.isSafeInteger(v.total) ||
+      if (this.error()) return;
+      if (!v || v.filter!==this.filter || v.page!==this.page || !Array.isArray(v.rows) ||
+          v.rows.some(row=>!row || this.order!=null && row.orderId!==this.order) ||
+          !Number.isSafeInteger(v.total) ||
           v.total<0 || !Number.isFinite(Date.parse(v.asOf))) { this.error.set('Temporary'); return; }
       this.stale.set(Date.now()-Date.parse(v.asOf) >= 300000);
       this.data.set(v);
@@ -62,8 +68,8 @@ export class WorkflowQueueComponent extends OperationsDisplay {
   }
 
   apply(page=0) {
-    if (this.filter==='Incidents' || this.filter==='Unmatched') this.order=undefined;
-    const target = this.router.createUrlTree([], {relativeTo:this.route,queryParams:{filter:this.filter,page,order:this.order}});
+    const order = this.filter==='Incidents' || this.filter==='Unmatched' ? undefined : this.editedOrder;
+    const target = this.router.createUrlTree([], {relativeTo:this.route,queryParams:{filter:this.filter,page,order}});
     if (this.router.serializeUrl(target)===this.router.url) this.reload.next();
     else void this.router.navigateByUrl(target);
   }

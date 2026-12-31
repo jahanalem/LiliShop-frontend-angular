@@ -1,5 +1,6 @@
 describe('Registration Feature', () => {
   beforeEach(() => {
+    cy.intercept('GET', '/api/account/emailexists*', { statusCode: 200, body: false }).as('emailExistsCheck');
     cy.visit('/account/register', {
       onBeforeLoad(window) {
         window.localStorage.setItem('ls-lang', JSON.stringify({
@@ -49,7 +50,6 @@ describe('Registration Feature', () => {
     cy.fixture('auth-data').then((data) => {
       const user = data.validUser;
 
-      cy.intercept('GET', '/api/account/emailexists*', { statusCode: 200, body: false }).as('emailExistsCheck');
       cy.intercept('POST', '/api/account/register', {
         statusCode: 200,
         body: { displayName: user.displayName, email: user.email, token: user.token }

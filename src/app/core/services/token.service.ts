@@ -1,26 +1,37 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject, Observable } from 'rxjs';
+import { Observable, finalize, shareReplay } from 'rxjs';
+
+// A negative guard against replay across principals. Only the API validates a JWT
+// and grants access. Never authorize a request based on browser-decoded claims.
+function sessionIdentity(token:string | null):string | null {
+  if (!token) return null;
+  try {
+    const body = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    const claims = JSON.parse(atob(body));
+    if (!claims.nameid || !claims.role || !claims.SecurityStamp) return null;
+    return JSON.stringify([claims.nameid,claims.role,claims.SecurityStamp]);
+  } catch { return null; }
+}
+
+export function sameSession(previous:string | null, current:string | null):boolean {
+  if (!previous || !current) return false;
+  if (previous===current) return true;
+  const identity = sessionIdentity(previous);
+  return identity!==null && identity===sessionIdentity(current);
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class TokenService {
-  private refreshingToken = false;
-  private refreshTokenSubject = new BehaviorSubject<string | null>(null);
+  private pending?:Observable<string>;
 
-  isRefreshing(): boolean {
-    return this.refreshingToken;
-  }
-
-  setRefreshing(value: boolean): void {
-    this.refreshingToken = value;
-  }
-
-  getRefreshTokenSubject(): Observable<string | null> {
-    return this.refreshTokenSubject.asObservable();
-  }
-
-  setNewToken(token: string | null): void {
-    this.refreshTokenSubject.next(token);
+  // Share one finite HTTP response. A pending caller must never consume the
+  // previous refresh value or stay subscribed to a later refresh cycle.
+  refresh(load:()=>Observable<string>):Observable<string> {
+    return this.pending ??= load().pipe(
+      finalize(()=>{ this.pending=undefined; }),
+      shareReplay({bufferSize:1,refCount:true})
+    );
   }
 }

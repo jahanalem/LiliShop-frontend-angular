@@ -81,6 +81,60 @@ describe('Admin operations actual lazy routes and read contracts',()=>{
     http.expectNone(r=>r.url.includes('/operations/workflow'));
   });
 
+  it('rejects invalid specialist links before loading unrelated cases or broadening an order to every order',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create();
+    for (const link of ['refunds?order=bad','warehouse?case='+id+'&order=0','cases?case=',
+      'finance?order=12&order=13','corrections?page=-2','returns?case='+id+'&order=NaN']) {
+      await h.navigateByUrl('/admin/operations/'+link);
+      h.detectChanges();
+      expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    }
+    http.expectNone(r=>r.url.includes('/operations/'));
+  });
+
+  it('withholds old results during an order edit and rejects a different order in the scoped page',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/workflow?order=12');
+    const req=()=>http.expectOne(r=>r.url.endsWith('/operations/workflow'));
+    const result={filter:'Overdue',page:0,total:1,asOf:now,
+      rows:[{area:'returns',orderId:12,caseId:id,state:'Submitted',recordedAt:now,quantity:null}]};
+    req().flush(result);
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[data-cy=open-work]')?.getAttribute('aria-label')).toContain(id);
+    const input=h.routeNativeElement!.querySelector<HTMLInputElement>('input[name=order]')!;
+    input.value='13';
+    input.dispatchEvent(new Event('input'));
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[data-cy=open-work]')).toBeNull();
+    await h.navigateByUrl('/admin/operations/workflow?order=13');
+    req().flush(result);
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    expect(h.routeNativeElement?.textContent).not.toContain(id);
+  });
+
+  it.each(['finance','warehouse','corrections','returns'])('does not present unavailable %s work as empty or paused',async area=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/'+area);
+    if (area==='returns') http.expectOne(r=>r.url.includes('/withdrawals/content/')).flush({enabled:false});
+    if (area==='warehouse') http.expectOne(r=>r.url.endsWith('/warehouse/exceptions')).flush([]);
+    http.expectOne(r=>r.url.endsWith('/operations/'+area)).flush({},{status:503,statusText:'Unavailable'});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    expect(h.routeNativeElement?.textContent).not.toMatch(/No records yet|No matching records|No matching cases|Warehouse commands paused/);
+    if (area==='warehouse') expect(h.routeNativeElement?.querySelector('details')).toBeNull();
+  });
+
+  it('reports an empty HTTP body as unavailable instead of waiting indefinitely',async()=>{
+    configure();
+    const h=await RouterTestingHarness.create('/admin/operations/workflow');
+    http.expectOne(r=>r.url.endsWith('/operations/workflow')).flush(null,{status:204,statusText:'No content'});
+    h.detectChanges();
+    expect(h.routeNativeElement?.querySelector('[role=alert]')).toBeTruthy();
+    expect(h.routeNativeElement?.querySelector('h2')).toBeNull();
+  });
+
   it('discards an admin order response for a different route and never requests its children',async()=>{
     configure();
     const h=await RouterTestingHarness.create('/admin/operations/orders/12');

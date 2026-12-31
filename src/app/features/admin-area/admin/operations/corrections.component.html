@@ -113,7 +113,7 @@
         @if (r.pdfState && r.mailState) { <p>PDF · {{state(r.pdfState)}} · {{t('DMail')}} · {{state(r.mailState)}}</p> }
         <button mat-button routerLink="." [queryParams]="{order:r.orderId,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
       </article>
-    } @empty { @if (!busy()) { <p>{{t('NoMatches')}}</p> } }
+    } @empty { @if (!busy() && !error()) { <p>{{t('NoMatches')}}</p> } }
     <div class="actions">
       <button mat-button [disabled]="!page" routerLink="." [queryParams]="{page:page-1}">{{t('FPrevious')}}</button>
       <button mat-button [disabled]="rows().length!==40" routerLink="." [queryParams]="{page:page+1}">{{t('FNext')}}</button>

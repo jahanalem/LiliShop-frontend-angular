@@ -69,7 +69,7 @@ describe('A6 real HTTP and SQL status/recovery', () => {
   it('opens direct checkout status and reloads without another payment request', () => {
     let writes=0;
     cy.intercept('POST','**/api/checkout**', req => {writes++;req.continue();});
-    visitAs('owner', f=>`/checkout/success?checkout=${f.checkoutId}`);
+    visitAs('buyer', f=>`/checkout/success?checkout=${f.checkoutId}`);
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');
     cy.reload();
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');
@@ -85,7 +85,7 @@ describe('A6 real HTTP and SQL status/recovery', () => {
       if (offline) req.destroy();
       else req.continue();
     });
-    visitAs('owner', f => '/checkout/success?checkout=' + f.checkoutId);
+    visitAs('buyer', f => '/checkout/success?checkout=' + f.checkoutId);
     cy.wait('@interrupted').should('have.property', 'error');
     cy.get('app-checkout-success [role=status]').first().should('contain.text', 'Payment status is unavailable');
     cy.get('app-checkout-success').should('not.contain.text', 'Payment received');

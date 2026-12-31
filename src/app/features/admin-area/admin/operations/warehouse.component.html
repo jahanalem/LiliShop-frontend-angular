@@ -1,11 +1,14 @@
 <app-ops-nav />
 <h1>{{t('WWarehouse')}}</h1>
-@if (!enabled() && !busy()) { <p class="attention">{{t('WPaused')}}</p> }
+@if (failed()) {
+  <p role="alert">{{t('RUnavailable')}}</p>
+  <button mat-button (click)="reload()">{{t('RRefresh')}}</button>
+}
+@else if (!enabled() && !busy()) { <p class="attention">{{t('WPaused')}}</p> }
 @else if (!posting() && !busy()) { <p class="attention">{{t('WPostingPaused')}}</p> }
-@if (failed()) { <p role="alert">{{t('RUnavailable')}}</p> }
 @if (target(); as task) {
   <app-warehouse-form [target]="task" (done)="finish($event)" />
-} @else {
+} @else if (!failed()) {
   <fieldset [disabled]="busy()">
     @if (match(); as selected) {
       <p class="attention">{{t('WMatch')}} <bdi>{{selected.receiptKey}}</bdi> · {{selected.exceptional}}
@@ -84,6 +87,7 @@
         }
       </details>
     } @else {
+      @if (!busy()) {
       <details [open]="exceptions().length>0">
         <summary>{{t('WException')}} ({{exceptions().length}})</summary>
         @if (enabled()) {
@@ -99,6 +103,7 @@
         }
         @if (moreExceptions) { <button mat-button (click)="load(null,false,true)">{{t('RMore')}}</button> }
       </details>
+      }
       <div class="actions">
         <label>{{t('ROrder')}}<input type="number" min="1" [(ngModel)]="orderId"></label>
         <label><input type="checkbox" [(ngModel)]="workOnly"> {{t('WOpen')}}</label>

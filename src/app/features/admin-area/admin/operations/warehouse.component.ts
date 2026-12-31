@@ -36,6 +36,10 @@ export class WarehouseComponent extends OperationsDisplay implements OnInit {
     this.workOnly = q.get('active') !== 'false';
     this.load(q.get('case'));
   }
+  reload() {
+    this.match.set(null);
+    this.load(this.detail()?.id ?? this.route.snapshot.queryParamMap.get('case'));
+  }
   load(id?:string|null, next=false, exceptions=false) {
     if (this.busy()) return;
     this.busy.set(true);

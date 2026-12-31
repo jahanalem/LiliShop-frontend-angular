@@ -1,5 +1,8 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent } from 'rxjs';
+import { sameSession } from './token.service';
 import { Router } from '@angular/router';
 import { of, Observable, ReplaySubject, tap, map, catchError, throwError, finalize } from 'rxjs';
 import { IAddress } from 'src/app/shared/models/address';
@@ -28,6 +31,22 @@ export class AccountService {
   public currentUser$ = this.currentUserSource.asObservable();
   userQueryParams: UserQueryParams = new UserQueryParams();
   pagination = new PaginationWithData<IAdminAreaUser>();
+
+  constructor() {
+    // A login, logout or clear in another tab changes the shared bearer token.
+    // Immediately invalidate private views without revoking that tab's session.
+    fromEvent<StorageEvent>(window,'storage').pipe(takeUntilDestroyed()).subscribe(event=>{
+      if (event.storageArea!==window.localStorage ||
+          event.key!==null && event.key!==LOCAL_STORAGE_KEYS.AUTH_TOKEN) return;
+      let previous:string|null = null;
+      try { previous = JSON.parse(event.oldValue ?? 'null'); } catch { /* fail closed */ }
+      if (!sameSession(previous,this.storedToken())) this.currentUserSource.next(null);
+    });
+  }
+
+  private storedToken() {
+    return this.storageService.get<string>(LOCAL_STORAGE_KEYS.AUTH_TOKEN);
+  }
 
   setUserQueryParams(params: UserQueryParams): void {
     this.userQueryParams = params;
@@ -63,14 +82,13 @@ export class AccountService {
 
     // Make the HTTP request to fetch the current user.
     return this.http.get<IUser>(`${this.baseUrl}account/currentuser`, { headers }).pipe(
-      tap((user: IUser) => {
-        // If a user is returned, update the user state.
-        if (user) {
-          this.updateCurrentUserState(user);
-        }
+      map((user: IUser) => {
+        if (!sameSession(token,this.storedToken())) return null;
+        if (user) this.updateCurrentUserState(user);
+        return user;
       }),
       catchError(() => {
-        this.logout();
+        if (sameSession(token,this.storedToken())) this.logout();
         return of(null);
       })
     );
@@ -81,9 +99,10 @@ export class AccountService {
   }
 
   getCurrentUser() {
+    const token = this.storedToken();
     return this.http.get<IUser>(`${this.baseUrl}account/currentuser`).pipe(
       tap((user: IUser) => {
-        this.currentUserSource.next(user);
+        if (sameSession(token,this.storedToken())) this.currentUserSource.next(user);
       })
     );
   }
@@ -222,6 +241,7 @@ export class AccountService {
    * current user state to null, and navigates to the home page.
    */
   logout(): void {
+    const token = this.storedToken();
     // Revoke the server-side session first (the request still needs the
     // token), but always clear local credentials — even if the call fails,
     // the token must not survive in this browser.
@@ -231,6 +251,7 @@ export class AccountService {
         return of(null);
       }),
       finalize(() => {
+        if (token!==this.storedToken()) return;
         this.resetCurrentUserState();
         this.router.navigateByUrl('/account/login');
       })

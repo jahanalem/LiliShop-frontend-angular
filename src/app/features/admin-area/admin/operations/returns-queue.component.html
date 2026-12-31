@@ -80,7 +80,7 @@
         @if (row.mailReview) { <p class="attention">{{t('MailReview')}}</p> }
         <button mat-button data-cy="case" routerLink="." [queryParams]="{case:row.id,order:row.orderId,kind,state,urgent}" queryParamsHandling="merge"><bdi>{{row.reference}}</bdi></button>
       </article>
-    } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
+    } @empty { @if (!busy() && !error()) { <p>{{t('Empty')}}</p> } }
     @if (more()) { <button mat-button (click)="load(rows().at(-1)?.cursor)">{{t('More')}}</button> }
   </fieldset>
 }

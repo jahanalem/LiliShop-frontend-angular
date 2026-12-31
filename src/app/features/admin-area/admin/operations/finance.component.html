@@ -167,7 +167,7 @@
         @if (row.repayBy) { <p>{{t('RRepayBy')}} <bdi>{{row.repayBy}}</bdi></p> }
         <button mat-stroked-button routerLink="." [queryParams]="{order:row.orderId,page}" queryParamsHandling="merge">{{t('FOpen')}}</button>
       </article>
-    } @empty { @if (!busy()) { <p>{{t('Empty')}}</p> } }
+    } @empty { @if (!busy() && !error()) { <p>{{t('Empty')}}</p> } }
     <div class="actions">
       @if (page) { <button mat-button routerLink="." [queryParams]="{page:page-1}">{{t('FPrevious')}}</button> }
       @if (rows().length===40) { <button mat-button routerLink="." [queryParams]="{page:page+1}">{{t('FNext')}}</button> }

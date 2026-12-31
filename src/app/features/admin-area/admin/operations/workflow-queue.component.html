@@ -8,14 +8,17 @@
       </select>
     </label>
     @if (filter!=='Incidents' && filter!=='Unmatched') {
-      <label>{{t('Order')}}<input type="number" min="1" name="order" [(ngModel)]="order" /></label>
+      <label>{{t('Order')}}<input type="number" min="1" name="order" [(ngModel)]="editedOrder" /></label>
     }
     <button mat-stroked-button type="submit">{{t('Refresh')}}</button>
-    @if (order && order>0) {
+    @if (order && order>0 && order===editedOrder && !error()) {
       <a mat-button [routerLink]="['/admin/operations/orders',order]" [queryParams]="context">{{t('FlowOverview')}}</a>
     }
   </form>
   @if (error()) { <p role="alert">{{t(error())}}</p> }
+  @else if ((editedOrder ?? undefined)!==order) {
+    <p role="status">{{t('Order')}} <bdi>{{editedOrder ?? t('GlobalScope')}}</bdi> · {{t('Refresh')}}</p>
+  }
   @else if (data(); as result) {
     <header>
       <h2>{{heading(result.filter)}} · <bdi>{{result.total}}</bdi></h2>
@@ -37,6 +40,7 @@
           <strong>{{status(row,result.filter)}}</strong>
           @if (row.quantity!==null) { <span>{{t(result.filter==='Receipt'?'WOutstanding':'WInspect')}} · <bdi>{{row.quantity}}</bdi></span> }
           <a mat-stroked-button data-cy="open-work" [routerLink]="path(row)" [queryParams]="params(row)"
+             [attr.aria-label]="t('FOpen')+' · '+heading(result.filter)+' · '+(row.caseId ?? row.inboxId ?? row.orderId)"
              [fragment]="row.area==='orders'?'order-parcels':undefined">{{t('FOpen')}}</a>
         </div>
         <div class="milestones">
