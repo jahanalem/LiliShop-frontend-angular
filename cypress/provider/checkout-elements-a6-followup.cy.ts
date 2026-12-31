@@ -1,5 +1,7 @@
 // Opt-in actual sandbox coverage. Run only with the guarded follow-up runner/config.
 // Payment confirmation, Stripe.js/Elements, HTTP authorization and webhooks are real.
+import { enterTestCard, reviewDelivery, watchStarts } from './quoted-checkout';
+
 describe('A6 follow-up customer Elements authentication',()=>{
   function allDocuments(doc: Document): Document[] {
     const docs=[doc];
@@ -7,16 +9,6 @@ describe('A6 follow-up customer Elements authentication',()=>{
       try {if(frame.contentDocument) docs.push(...allDocuments(frame.contentDocument));}catch{}
     }
     return docs;
-  }
-  function fillFrame(selector:string,value:string){
-    cy.get('app-checkout-payment iframe',{timeout:20000}).should('have.length.at.least',3);
-    cy.document().should(doc=>{
-      const element=allDocuments(doc).map(d=>d.querySelector(selector)).find(Boolean);
-      expect(element,`real Stripe field ${selector}`).to.exist;
-    }).then(doc=>{
-      const element=allDocuments(doc).map(d=>d.querySelector(selector)).find(Boolean)!;
-      cy.wrap(element,{log:false}).type(value,{log:false});
-    });
   }
   function openPayment(card:string){
     cy.task('a6Session','owner',{log:false}).then((session:any)=>{
@@ -32,23 +24,12 @@ describe('A6 follow-up customer Elements authentication',()=>{
       });
     });
     cy.window({timeout:30000}).its('Stripe').should('be.a','function');
-    cy.contains('button',/Proceed to checkout/i).click();
-    cy.get('app-checkout-address input').should('have.length',6).each((input,index)=>{
-      cy.wrap(input).clear().type(['Synthetic','Buyer','Test Street','Test City','Test State','10000'][index]);
-    });
-    cy.contains('button',/Go to delivery/i).click();
-    cy.get('app-checkout-delivery mat-radio-button').first().click();
-    cy.contains('button',/Go to review/i).click();
-    cy.contains('button',/Go to payment/i).click();
-    cy.get('app-checkout-payment input').first().type('Synthetic Buyer');
-    fillFrame('input[name="cardnumber"]',card);
-    fillFrame('input[name="exp-date"]','1234');
-    fillFrame('input[name="cvc"]','123');
-    cy.contains('button',/Submit order/i).should('be.enabled');
+    reviewDelivery(true);
+    enterTestCard(card);
   }
   it('completes a real required authentication and observes signed server verification',()=>{
-    let checkout='';let creates=0;
-    cy.intercept('POST','**/api/checkout',req=>{creates++;req.continue();}).as('prepare');
+    let checkout='';
+    const checkStarts=watchStarts(1);
     openPayment('4000000000003220');
     cy.contains('button',/Submit order/i).click();
     cy.wait('@prepare').then(({response})=>{expect(response!.statusCode).eq(200);checkout=response!.body.id;});
@@ -64,11 +45,11 @@ describe('A6 follow-up customer Elements authentication',()=>{
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');
     cy.then(()=>cy.task('a6Snapshot',{checkout,label:'elements-auth-success'},{log:false})).then((s:any)=>{
       expect(s.State).eq('PaymentVerified');expect(s.attempts).eq(1);expect(s.handoffs).eq(1);
-      expect(s.receipts.some((r:any)=>r.ApiVersion==='2026-11-18.endive' && r.EventType==='payment_intent.succeeded')).eq(true);
+      expect(s.receipts.some((r:any)=>r.ApiVersion==='2026-12-16.endive' && r.EventType==='payment_intent.succeeded')).eq(true);
     });
     cy.reload();
     cy.get('app-checkout-success [role=status]').first().should('contain.text','Payment received');
-    cy.then(()=>expect(creates).eq(1));
+    cy.then(checkStarts);
     cy.then(()=>cy.task('a6Effects',{checkout,label:'elements-auth-fulfilled'},{log:false})).then((s:any)=>{
       expect(s.handoffs).eq(1);expect(s.invoices).eq(1);expect(s.mailIntents).eq(1);expect(s.lineEffects).eq(1);
       expect(s.execution[0].State).eq('Complete');
@@ -76,7 +57,7 @@ describe('A6 follow-up customer Elements authentication',()=>{
   });
   it('fails required authentication without inventing payment or fulfillment',()=>{
     let checkout='';
-    cy.intercept('POST','**/api/checkout').as('prepare');
+    const checkStarts=watchStarts(1);
     openPayment('4000008400000027');
     cy.contains('button',/Submit order/i).click();
     cy.wait('@prepare').then(({response})=>{expect(response!.statusCode).eq(200);checkout=response!.body.id;});
@@ -95,10 +76,11 @@ describe('A6 follow-up customer Elements authentication',()=>{
     cy.then(()=>cy.visit(`/checkout/success?checkout=${checkout}`));
     cy.get('app-checkout-success').should('not.contain.text','Payment received');
     cy.reload();cy.get('app-checkout-success').should('not.contain.text','Payment received');
+    cy.then(checkStarts);
   });
   it('retains a declined attempt and displays the actual recoverable failure',()=>{
-    let checkout='';let creates=0;
-    cy.intercept('POST','**/api/checkout',req=>{creates++;req.continue();}).as('prepare');
+    let checkout='';
+    const checkStarts=watchStarts(1);
     openPayment('4000000000000002');
     cy.contains('button',/Submit order/i).click();
     cy.wait('@prepare').then(({response})=>{expect(response!.statusCode).eq(200);checkout=response!.body.id;});
@@ -108,6 +90,6 @@ describe('A6 follow-up customer Elements authentication',()=>{
     });
     cy.reload();
     cy.get('app-checkout-payment iframe',{timeout:30000}).should('have.length.at.least',3);
-    cy.then(()=>expect(creates).eq(1));
+    cy.then(checkStarts);
   });
 });

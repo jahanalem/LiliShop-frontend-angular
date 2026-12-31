@@ -1,5 +1,7 @@
 // Opt-in actual sandbox coverage. Run only with the guarded follow-up runner/config.
 // Payment confirmation, Stripe.js/Elements, HTTP authorization and webhooks are real.
+import { enterTestCard, reviewDelivery, watchStarts } from './quoted-checkout';
+
 describe('A6 follow-up abandoned authentication recovery',()=>{
   function allDocuments(doc: Document): Document[] {
     const docs=[doc];
@@ -7,16 +9,6 @@ describe('A6 follow-up abandoned authentication recovery',()=>{
       try {if(frame.contentDocument) docs.push(...allDocuments(frame.contentDocument));}catch{}
     }
     return docs;
-  }
-  function fillFrame(selector:string,value:string){
-    cy.get('app-checkout-payment iframe',{timeout:20000}).should('have.length.at.least',3);
-    cy.document().should(doc=>{
-      const element=allDocuments(doc).map(d=>d.querySelector(selector)).find(Boolean);
-      expect(element,`real Stripe field ${selector}`).to.exist;
-    }).then(doc=>{
-      const element=allDocuments(doc).map(d=>d.querySelector(selector)).find(Boolean)!;
-      cy.wrap(element,{log:false}).type(value,{log:false});
-    });
   }
   function openPayment(card:string, fresh=true){
     if(fresh){
@@ -34,24 +26,17 @@ describe('A6 follow-up abandoned authentication recovery',()=>{
     });
     } else cy.visit('/basket');
     cy.window({timeout:30000}).its('Stripe').should('be.a','function');
-    cy.contains('button',/Proceed to checkout/i).click();
-    cy.get('app-checkout-address input').should('have.length',6).each((input,index)=>{
-      cy.wrap(input).clear().type(['Synthetic','Buyer','Test Street','Test City','Test State','10000'][index]);
-    });
-    cy.contains('button',/Go to delivery/i).click();
-    cy.get('app-checkout-delivery mat-radio-button').first().click();
-    cy.contains('button',/Go to review/i).click();
-    cy.contains('button',/Go to payment/i).click();
-    cy.get('app-checkout-payment input').first().type('Synthetic Buyer');
-    fillFrame('input[name="cardnumber"]',card);
-    fillFrame('input[name="exp-date"]','1234');
-    fillFrame('input[name="cvc"]','123');
-    cy.contains('button',/Submit order/i).should('be.enabled');
+    reviewDelivery(fresh);
+    enterTestCard(card);
   }
   it('abandons a real challenge then completes the same saved attempt without a replacement',()=>{
-    let checkout='',intent='';let writes=0;
-    cy.intercept('POST','**/api/checkout',req=>{writes++;req.continue();}).as('prepare');
-    cy.intercept('POST','**/api/checkout/*/resume').as('resume');
+    let checkout='',intent='';
+    const checkStarts=watchStarts(1);
+    cy.intercept('POST','**/api/checkout/*/resume',req=>{
+      expect(checkout).to.be.a('string').and.not.empty;
+      expect(new URL(req.url).pathname).eq('/api/checkout/'+checkout+'/resume');
+      req.continue();
+    }).as('resume');
     openPayment('4000000000003220');cy.contains('button',/Submit order/i).click();
     cy.wait('@prepare').then(({response})=>{expect(response!.statusCode).eq(200);checkout=response!.body.id;});
     cy.document({timeout:30000}).should(doc=>{
@@ -70,7 +55,7 @@ describe('A6 follow-up abandoned authentication recovery',()=>{
     cy.then(()=>cy.task('a6Provider',{checkout,label:'abandon-after-navigation'},{log:false})).then((p:any)=>{
       expect(p.amount_received).eq(0);expect(p.id).eq(intent);
     });
-    cy.then(()=>expect(writes).eq(1));
+    cy.then(checkStarts);
     openPayment('4000000000003220',false);cy.contains('button',/Submit order/i).click();
     cy.wait('@resume').then(({response})=>{expect(response!.statusCode).eq(200);expect(response!.body.id).eq(checkout);});
     cy.document({timeout:30000}).should(doc=>{
@@ -84,5 +69,6 @@ describe('A6 follow-up abandoned authentication recovery',()=>{
       expect(s.State).eq('PaymentVerified');expect(s.PaymentIntentId).eq(intent);expect(s.attempts).eq(1);
       expect(s.handoffs).eq(1);expect(s.invoices).eq(1);expect(s.mailIntents).eq(1);expect(s.lineEffects).eq(1);
     });
+    cy.then(checkStarts);
   });
 });
