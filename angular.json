@@ -90,9 +90,8 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "sslCert":"ssl/localhost.pem",
-            "sslKey": "ssl/localhost-key.pem",
-            "ssl": false
+            "ssl": true,
+            "proxyConfig": "proxy.conf.cjs"
           },
           "configurations": {
             "production": {

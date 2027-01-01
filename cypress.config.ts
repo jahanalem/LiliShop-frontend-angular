@@ -4,7 +4,7 @@ export default defineConfig({
   allowCypressEnv: false,
 
   e2e: {
-    baseUrl: 'http://localhost:4200',
+    baseUrl: 'https://localhost:4200',
     viewportWidth: 1280,
     viewportHeight: 720,
     setupNodeEvents(_on, _config) {
