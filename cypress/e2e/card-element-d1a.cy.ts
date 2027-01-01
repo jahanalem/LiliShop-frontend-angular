@@ -25,10 +25,13 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
     const selected = payPal && scenario !== 'paypal-card' ? 'paypal' :
       paymentProfile === 'apple-v1' ? 'apple_pay' : paymentProfile === 'google-v1' ? 'google_pay' : 'card';
     const view = { ...base, id: checkout, attemptId: 'original', orderId: 32, shippingQuoteId: 'offer', expiresAt, paymentProfile };
-    const calls = { mounts: 0, scripts: 0, submit: 0, start: 0, permission: 0, confirmed: 0, reads: 0, legacy: 0 };
+    const calls = {
+      mounts: 0, scripts: 0, submit: 0, start: 0, permission: 0, confirmed: 0,
+      statusReads: 0, recoveryReads: 0, legacy: 0
+    };
     let pilot = scenario !== 'legacy';
     const verified = () => scenario === 'paypal-after' ||
-      ['legacy', 'paid', 'return', 'apple', 'google', 'fallback', 'paypal-card', 'paypal-before'].includes(scenario) && calls.reads > 1;
+      ['legacy', 'paid', 'return', 'apple', 'google', 'fallback', 'paypal-card', 'paypal-before'].includes(scenario) && calls.statusReads > 1;
     const otherOwner = () => scenario === 'other' || (scenario === 'paypal-other' && calls.confirmed > 0);
     cy.intercept({ hostname: /(^|\.)paypal(objects)?\.com$/i }, req => {
       req.destroy();
@@ -44,7 +47,13 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
         };
         if (path === 'checkout/shipping-quotes') return req.reply({body:quote});
         if (path === 'checkout/by-request/' + requestKey) {
-          calls.reads++;
+          calls.recoveryReads++;
+          // The fresh return document needs the original reviewed basket for cleanup.
+          // This lookup follows verification and cannot advance the simulated payment.
+          if (scenario === 'paypal-before' || scenario === 'paypal-after') {
+            expect(verified(), 'server verification precedes recovery').to.equal(true);
+            req.alias = 'paidBasketRecovery';
+          }
           expect(Object.keys(req.body).sort()).to.deep.equal(['basketId','lines']);
           if (otherOwner()) return req.reply({body:{found:false}});
           const state = verified() ? 'PaymentVerified' :
@@ -98,7 +107,8 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
           publishableKey: 'pk_test_synthetic', ...(pilot ? { cardElementOrigin: origin, paymentProfile } : {})
         } });
         case 'checkout/' + checkout:
-          calls.reads++;
+          expect(req.method).to.equal('GET');
+          calls.statusReads++;
           if (otherOwner()) return req.reply({ statusCode: 404, body: { code: 'checkout_not_found' } });
           return req.reply({ body: { ...view, state: verified() ? 'PaymentVerified' :
             ['interrupted', 'paypal-interrupted', 'paypal-close'].includes(scenario) ? 'Verifying' : 'Ready' } });
@@ -249,17 +259,22 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       cy.location('pathname').should('eq', '/checkout/payment-return');
       if (scenario === 'paypal-lost') {
         cy.get('a[href="/orders"]').should('exist');
-        cy.then(() => expect(calls.reads).to.equal(0));
+        cy.then(() => expect(calls).to.include({ statusReads: 0, recoveryReads: 0 }));
       } else {
-        cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+        cy.wrap(calls).its('statusReads').should('be.greaterThan', 0);
         if (scenario === 'paypal-other') {
           cy.get('a[href="/orders"]').should('exist');
           cy.get('body').should('not.contain.text', 'Payment received');
           cy.get('a[href="/orders/32"]').should('not.exist');
+          cy.then(() => expect(calls).to.include({ statusReads: 1, recoveryReads: 0 }));
         } else {
           if (scenario === 'paypal-before') cy.get('body').should('not.contain.text', 'Payment received');
           cy.contains('Payment received').should('be.visible');
-          cy.then(() => expect(calls.reads).to.equal(scenario === 'paypal-before' ? 2 : 1));
+          cy.wait('@paidBasketRecovery', { log: false }).its('response.statusCode').should('eq', 200);
+          cy.window().should(win => expect(win.localStorage.getItem('lilishop.checkout.v2:1')).to.be.null);
+          cy.then(() => expect(calls).to.include({
+            statusReads: scenario === 'paypal-before' ? 2 : 1, recoveryReads: 1
+          }));
         }
       }
       clean();
@@ -276,7 +291,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
         cy.contains(root, 'Rechnungsname').should('exist');
         cy.contains(root, 'PayPal oder Karte verwenden').should('be.visible');
       } else cy.get('html').should('have.attr', 'dir', 'rtl');
-      if (scenario !== 'paypal-close') cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      if (scenario !== 'paypal-close') cy.wrap(calls).its('statusReads').should('be.greaterThan', 0);
       if (scenario !== 'paypal-reject') cy.get(submit).should('be.disabled');
       clean();
       // Simulate losing the tab while away, retaining only the original saved purchase.
@@ -284,7 +299,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       cy.then(rollback);
       cy.reload();
       cy.wrap(calls).its('legacy').should('eq', 3);
-      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      cy.wrap(calls).its('recoveryReads').should('eq', 1);
       cy.get(submit).should('be.disabled');
       cy.then(() => expect(calls).to.include({ scripts: 2, start: 1, submit: 1, permission: 1, confirmed: 1 }));
       clean();
@@ -316,7 +331,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       cy.location('pathname').should('eq', '/checkout/success');
       cy.then(() => {
         expect(calls).to.include({ scripts: 1, mounts: 1, submit: 1, start: 1, permission: 1, confirmed: 1, legacy: 0 });
-        expect(calls.reads).to.be.greaterThan(1);
+        expect(calls.statusReads).to.be.greaterThan(1);
       });
       clean();
     });
@@ -326,7 +341,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
     it('D1b preserves the checkout across ' + scenario + ' and rollback without cancellation', () => {
       const { calls, rollback } = install(scenario);
       pay();
-      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      cy.wrap(calls).its('statusReads').should('be.greaterThan', 0);
       if (scenario === 'interrupted') cy.get(submit).should('be.disabled');
       clean();
       cy.then(rollback);
@@ -360,7 +375,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       cy.then(rollback);
       cy.reload();
       cy.wrap(calls).its('legacy').should('eq', 3);
-      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      cy.wrap(calls).its('recoveryReads').should('eq', 1);
       cy.then(() => expect(calls).to.include({ scripts: 2, start: 1, permission: 1, confirmed: scenario === 'decline' ? 1 : 0 }));
       clean();
     });
@@ -404,7 +419,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
     });
     cy.visit('/checkout/payment-return');
     cy.get('a[href="/orders"]').should('exist');
-    cy.then(() => expect(calls).to.include({ reads: 0, start: 0, permission: 0, confirmed: 0 }));
+    cy.then(() => expect(calls).to.include({ statusReads: 0, recoveryReads: 0, start: 0, permission: 0, confirmed: 0 }));
     clean();
   });
 
@@ -413,7 +428,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       const { calls } = install(scenario);
       cy.visit('/payments/return?payment_intent_client_secret=D1A_CANARY&next=D1A_CANARY', { log: false });
       cy.location('pathname').should('eq', '/checkout/payment-return');
-      cy.wrap(calls).its('reads').should('be.greaterThan', 0);
+      cy.wrap(calls).its('statusReads').should('be.greaterThan', 0);
       if (scenario === 'return') cy.contains('Payment received').should('be.visible');
       else cy.get('body').should('not.contain.text', 'Payment received');
       clean();
