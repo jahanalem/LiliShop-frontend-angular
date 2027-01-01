@@ -1,0 +1,76 @@
+<app-ops-nav />
+<section class="workflow">
+  <h1>{{label('Title')}}</h1>
+  <div class="filters">
+    <label>{{label('Filter')}}
+      <select [(ngModel)]="filter" [disabled]="busy()" (change)="load()">
+        @for (f of ['pending','reported','evidence','hidden','all']; track f) {
+          <option [value]="f">{{label(f==='pending'?'Pending':f==='hidden'?'Hidden':f==='all'?'All':f)}}</option>
+        }
+      </select>
+    </label>
+    <button mat-button [disabled]="busy()" (click)="load(page)">{{label('Refresh')}}</button>
+  </div>
+  <p role="status">@if (busy()) { {{label('Loading')}} } @else if (message()) { {{label(message())}} }</p>
+  @if (data(); as result) {
+    <p>{{result.total}} {{label('Matches')}}</p>
+    @for (row of result.items; track row.id) {
+      <article>
+        <h2>{{label('Product')}} #{{row.productId}} · {{label(row.decision)}} · {{label('Revision')}} {{row.text.revision}}</h2>
+        <p>{{label(row.verified ? 'Badge' : 'Proof')}} @if (row.hidden) { · {{label('Hidden')}} }</p>
+        <strong>{{row.text.rating}} / 5 ★</strong> <bdi>{{row.text.title}}</bdi>
+        <blockquote dir="auto">{{row.text.body}}</blockquote>
+        @if (row.published; as approved) {
+          <details>
+            <summary>{{label('Approved')}} · {{label('Revision')}} {{approved.revision}}</summary>
+            {{approved.rating}} / 5 ★ <bdi>{{approved.title}}</bdi>
+            <blockquote dir="auto">{{approved.body}}</blockquote>
+          </details>
+        }
+        @if (row.reported; as report) {
+          <strong>{{label('reported')}} · {{label('Revision')}} {{report.text.revision}} · {{label(report.reason)}}</strong>
+          <div>{{report.text.rating}} / 5 ★ <bdi>{{report.text.title}}</bdi></div>
+          <blockquote dir="auto">{{report.text.body}}</blockquote>
+        }
+        <details [open]="!!row.reported">
+          <summary>{{label('History')}}</summary>
+          <ul>
+            @for (e of row.history; track e.version) {
+              <li>{{label('Revision')}} {{e.revision}} · {{label(e.action)}}
+                @if (e.reason) { · {{label(e.reason)}} } · <bdi>{{time(e.at)}}</bdi>
+              </li>
+            }
+          </ul>
+        </details>
+        @if (result.enabled) {
+          <label>{{label('Reason')}} <select #reason="ngModel" [ngModel]="''" [disabled]="busy()">
+            <option value="">—</option>
+            @for (code of concerns; track code) { <option [value]="code">{{label(code)}}</option> }
+          </select></label>
+          @if (row.decision==='Pending') {
+            <button mat-flat-button [disabled]="busy() || !row.verified" (click)="decide(row,'Approve')">{{label('Approve')}}</button>
+            <button mat-button [disabled]="busy() || !reason.value" (click)="decide(row,'Reject',reason.value)">{{label('Reject')}}</button>
+          }
+          @if (row.published && !row.hidden) {
+            <button mat-button [disabled]="busy() || !reason.value" (click)="decide(row,'Hide',reason.value)">{{label('Hide')}}</button>
+          }
+          @if (row.hidden) {
+            <button mat-button [disabled]="busy() || !row.verified" (click)="decide(row,'Restore')">{{label('Restore')}}</button>
+          }
+          @if (row.reported) {
+            <button mat-button [disabled]="busy()" (click)="decide(row,'Dismiss')">{{label('Dismiss')}}</button>
+          }
+          @if (!row.held) {
+            <button mat-button [disabled]="busy()" (click)="decide(row,'Hold','Contradiction')">{{label('Hold')}}</button>
+          }
+          @if (!row.verified) {
+            <button mat-button [disabled]="busy()" (click)="decide(row,'Reverify','EvidenceChecked')">{{label('Reverify')}}</button>
+          }
+        }
+      </article>
+    }
+    <button mat-button [disabled]="page===1 || busy()" (click)="load(page-1)">{{label('Prev')}}</button>
+    {{page}}
+    <button mat-button [disabled]="page*10>=result.total || busy()" (click)="load(page+1)">{{label('Next')}}</button>
+  }
+</section>

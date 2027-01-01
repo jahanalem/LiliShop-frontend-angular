@@ -23,7 +23,8 @@ async function run() {
     '.json':'application/json','.woff2':'font/woff2','.svg':'image/svg+xml','.ico':'image/x-icon'};
   const server = http.createServer((req,res)=>{
     const reject = () => { res.writeHead(404); res.end(); };
-    if (!['GET','POST'].includes(req.method)) return reject();
+    if (!['GET','POST'].includes(req.method) &&
+        !(req.method==='PUT' && /^\/api\/reviews\/[a-f0-9-]{36}$/i.test(req.url))) return reject();
     // Unrelated shop landing lookups after the authentication UI checks.
     if (req.method==='GET' && /^\/api\/(products(\/(brands|types))?|productattributes\/all)(\?|$)/.test(req.url)) {
       res.writeHead(200,{'Content-Type':'application/json'});
@@ -69,7 +70,7 @@ async function run() {
       config:{baseUrl:'http://127.0.0.1:'+server.address().port,screenshotOnRunFailure:false,
         video:false,trashAssetsBeforeRuns:false,blockHosts:['*.stripe.com','stripe.com','*.googleapis.com','*.gstatic.com','*.google.com','*.facebook.com','*.cloudinary.com']}
     });
-    if (result.failures || result.totalPassed!==23 || result.totalFailed || result.totalSkipped || result.totalPending) throw Error('C7 checks incomplete');
+    if (result.failures || result.totalPassed!==24 || result.totalFailed || result.totalSkipped || result.totalPending) throw Error('C7 checks incomplete');
   } finally {
     server.close();
     server.closeAllConnections();

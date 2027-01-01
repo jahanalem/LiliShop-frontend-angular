@@ -136,7 +136,7 @@ export class OperationsNavComponent {
     {title:'FlowSales',links:[['checkouts','checkouts'],['inbox','inbox'],['processing','processing'],['dispatch','dispatch']]},
     {title:'FlowCases',links:[['CaseQueue','cases'],['RQueue','returns'],['WWarehouse','warehouse']]},
     {title:'FlowMoney',links:[['FTitle','finance'],['RefundTitle','refunds'],['DTitle','corrections']]},
-    {title:'FlowSupport',links:[['mail','mail'],['controls','controls'],['audit','audit']]}
+    {title:'FlowSupport',links:[['ReviewTitle','reviews'],['mail','mail'],['controls','controls'],['audit','audit']]}
   ];
 }
 

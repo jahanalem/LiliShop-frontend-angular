@@ -1,0 +1,108 @@
+@if (data()?.enabled || eligibility()?.enabled || error() || loading()) {
+  <section class="reviews" aria-labelledby="review-heading" [attr.aria-busy]="loading() || saving()">
+    <h2 id="review-heading">{{t('Title')}}</h2>
+    <div #feedback role="status" tabindex="-1">
+      @if (error()) {
+        {{t(error())}} <button mat-button (click)="refresh(page)">{{t('Refresh')}}</button>
+      } @else if (loading()) { {{t('Loading')}} }
+      @else if (notice()) { {{t(notice())}} }
+    </div>
+    @if (data()?.enabled || eligibility()?.enabled) {
+      <p class="policy">{{t('Disclosure')}}</p>
+    }
+    @if (data(); as result) {
+      @if (result.enabled && result.average !== null) {
+        <div class="summary">
+          <div>
+            <strong>{{average(result.average)}} / 5</strong>
+            <div>{{result.total}} {{t('Published')}}</div>
+            <div>{{result.verified}} {{t('Current')}}</div>
+          </div>
+          <div>
+            @for (n of [5,4,3,2,1]; track n) {
+              <label class="bar">{{n}} ★ <meter [max]="result.total" [value]="result.distribution[n-1]"></meter>
+                {{result.distribution[n-1]}}</label>
+            }
+          </div>
+        </div>
+      } @else if (result.enabled) { <p>{{t('Empty')}}</p> }
+    }
+    @if (eligibility(); as state) {
+      @if (state.enabled) {
+        @if (state.mine; as mine) {
+          <p>{{t('Mine')}} · {{t(mine.decision)}}
+            @if (mine.reason) { · {{t(mine.reason)}} }
+            @if (mine.hidden) { · {{t('Hidden')}} }
+          </p>
+          @if (state.canAppeal) {
+            <button mat-stroked-button [disabled]="saving() || loading()" (click)="appeal()">{{t('Appeal')}}</button>
+          }
+        }
+        @if (state.canWrite && !writing) {
+          <button mat-flat-button [disabled]="saving() || loading()" (click)="edit()">{{t(state.mine?'Edit':'Write')}}</button>
+        } @else if (!state.canWrite) { <p>{{t('Ineligible')}}</p> }
+        @if (state.canWrite && writing) {
+          <form (ngSubmit)="save()" #editor="ngForm">
+            <fieldset [disabled]="saving()">
+              <legend>{{t('Rating')}}</legend>
+              @for (n of stars; track n) {
+                <label class="choice"><input type="radio" name="score" required [(ngModel)]="score" [value]="n">
+                  <span>{{n}} ★</span></label>
+              }
+            </fieldset>
+            <p>{{t('Guidance')}}</p>
+            <label>{{t('Headline')}}<input name="headline" dir="auto" maxlength="100" [(ngModel)]="title"></label>
+            <label>{{t('Body')}}<textarea name="body" dir="auto" rows="4" maxlength="2000" [(ngModel)]="body"></textarea></label>
+            <button mat-flat-button type="submit" [disabled]="!score || !editor.valid || saving() || error()==='Conflict'">{{t('Submit')}}</button>
+            <button mat-button type="button" [disabled]="saving()" (click)="writing=false">{{t('Cancel')}}</button>
+          </form>
+        }
+      }
+    }
+    @if (data(); as result) {
+      @if (result.enabled && result.total) {
+        <div class="tools">
+          <label>{{t('Filter')}}
+            <select [(ngModel)]="rating" (change)="refresh()" [disabled]="saving()">
+              <option [ngValue]="0">{{t('All')}}</option>
+              @for (n of stars; track n) { <option [ngValue]="n">{{n}} ★</option> }
+            </select>
+          </label>
+          <label>{{t('Sort')}}
+            <select [(ngModel)]="sort" (change)="refresh()" [disabled]="saving()">
+              @for (key of ['recent','high','low']; track key) { <option [value]="key">{{t(key)}}</option> }
+            </select>
+          </label>
+          <span>{{result.filtered}} {{t('Matches')}}</span>
+        </div>
+        @for (row of result.items; track row.id) {
+          <article>
+            <header><bdi [attr.aria-label]="row.text.rating+' / 5'" role="img" class="stars">{{
+              '★'.repeat(row.text.rating)+'☆'.repeat(5-row.text.rating) }}</bdi>
+              {{t('Customer')}} · <time [attr.datetime]="row.publishedAt">{{date(row.publishedAt)}}</time>
+              @if (row.verified) { <strong class="badge-text">✓ {{t('Badge')}}</strong> }
+            </header>
+            @if (row.text.title) { <h3 dir="auto">{{row.text.title}}</h3> }
+            @if (row.text.body) { <p dir="auto">{{row.text.body}}</p> }
+            @if (user() && eligibility()?.mine?.id !== row.id) {
+              @if (reporting !== row.id) {
+                <button mat-button (click)="reporting=row.id;reason=''">{{t('Report')}}</button>
+              } @else {
+                <label>{{t('Reason')}} <select [(ngModel)]="reason">
+                  <option value="">—</option>
+                  @for (r of concerns; track r) { <option [value]="r">{{t(r)}}</option> }
+                </select></label>
+                <button mat-button [disabled]="!reason || saving()" (click)="report(row)">{{t('Send')}}</button>
+              }
+            }
+          </article>
+        }
+        <nav [attr.aria-label]="t('Title')">
+          <button mat-button [disabled]="page <= 1 || loading() || saving()" (click)="refresh(page-1)">{{t('Prev')}}</button>
+          {{page}}
+          <button mat-button [disabled]="page*5 >= result.filtered || loading() || saving()" (click)="refresh(page+1)">{{t('Next')}}</button>
+        </nav>
+      }
+    }
+  </section>
+}

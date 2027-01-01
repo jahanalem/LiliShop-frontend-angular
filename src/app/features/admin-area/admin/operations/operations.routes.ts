@@ -8,6 +8,7 @@ import { WorkflowOutletComponent } from './workflow-outlet.component';
 
 export const OPERATIONS_ROUTES: Routes = [
   {path:'',pathMatch:'full',redirectTo:'checkouts'},
+  {path:'reviews',loadComponent:()=>import('./review-queue.component').then(m=>m.ReviewQueueComponent)},
   {path:'workflow',loadComponent:()=>import('./workflow-queue.component').then(m=>m.WorkflowQueueComponent)},
   {path:'corrections',component:WorkflowOutletComponent,resolve:{screen:()=>import('./corrections.component').then(m=>m.CorrectionsComponent)}},
   {path:'refunds',component:WorkflowOutletComponent,resolve:{screen:()=>import('./refunds.component').then(m=>m.RefundsComponent)}},
