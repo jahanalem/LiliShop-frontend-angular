@@ -44,6 +44,7 @@ export const operationsFallback: Record<string,string> = {
   ReviewAppeal:"Request reconsideration",
   ReviewWrite:"Write a review",
   ReviewEdit:"Edit review",
+  ReviewUnresolved:"We couldn’t verify your review eligibility yet. Please try again.",
   ReviewIneligible:"Writing is unavailable. A verified purchase and confirmed delivery are required.",
   ReviewRating:"Rating from 1 to 5 stars",
   ReviewGuidance:"Use plain text. Omit links, contacts and order details. Edits are checked before publication.",

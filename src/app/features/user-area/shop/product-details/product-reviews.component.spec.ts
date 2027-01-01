@@ -92,6 +92,7 @@ describe('D3b reviews', () => {
     expect(save.request.body).toMatchObject({version:4,rating:1,language:'fa'});
     expect(save.request.body.authorId).toBeUndefined();
     save.flush({code:'review_conflict'},{status:409,statusText:'Conflict'});
+    mine().flush({enabled:true,canWrite:true,mine:{...row,version:5,decision:'Approved'}});
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Review changed');
     user.next(null);
@@ -99,6 +100,72 @@ describe('D3b reviews', () => {
     page().flush(empty);
     expect(c.body).toBe('');
     expect(c.eligibility()).toBeNull();
+  });
+
+  it('keeps unresolved separate from denial and retries only the private request once', () => {
+    const f = mount();
+    page().flush(empty);
+    mine().flush({enabled:true,canWrite:false,mine:null,unresolved:true});
+    f.detectChanges();
+    const label = () => f.nativeElement.textContent;
+    expect(label()).toContain('couldn’t verify');
+    expect(label()).not.toContain('Writing is unavailable');
+    expect(label()).not.toContain('Write a review');
+    f.nativeElement.querySelector('p[role=status] button').click();
+    f.componentInstance.retryEligibility();
+    const retry = mine();
+    expect(f.componentInstance.checking()).toBe(true);
+    retry.flush({enabled:true,canWrite:true,canAppeal:false,mine:null,unresolved:false});
+    f.detectChanges();
+    expect(label()).toContain('Write a review');
+    f.componentInstance.refresh();
+    page().flush(empty);
+    f.componentInstance.edit();
+    f.componentInstance.score = 3;
+    f.componentInstance.save();
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('products/5/reviews')).flush({});
+    page().flush(empty);
+    mine().flush({enabled:true,canWrite:false,mine:{...row,version:1,decision:'Pending'}});
+    f.detectChanges();
+    expect(label()).toContain('Awaiting moderation');
+    expect(label()).not.toContain('Writing is unavailable');
+  });
+
+  it('keeps public results on eligibility failure and cancels retry on product change', () => {
+    const f = mount();
+    page().flush(empty);
+    mine().flush({}, {status:503,statusText:'Unavailable'});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('No reviews published yet');
+    expect(f.nativeElement.textContent).toContain('couldn’t verify');
+    f.componentInstance.retryEligibility();
+    const retry = mine();
+    f.componentRef.setInput('product',6);
+    f.detectChanges();
+    expect(retry.cancelled).toBe(true);
+    http.expectOne(r => r.url.endsWith('products/6/reviews')).flush(empty);
+    http.expectOne(r => r.url.endsWith('products/6/review-eligibility'))
+      .flush({enabled:true,canWrite:false,mine:null});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Writing is unavailable');
+    expect(f.nativeElement.textContent).not.toContain('couldn’t verify');
+  });
+
+  it('does not trust an earlier grant after submission reports incomplete evidence', () => {
+    const f = mount();
+    page().flush(empty);
+    mine().flush({enabled:true,canWrite:true,mine:null});
+    const c = f.componentInstance;
+    c.edit();
+    c.score = 4;
+    c.save();
+    http.expectOne(r => r.method === 'POST').flush({code:'review_unresolved'},{status:503,statusText:'Unavailable'});
+    mine().flush({enabled:true,canWrite:false,mine:null,unresolved:true});
+    f.detectChanges();
+    expect(c.error()).toBe('Unresolved');
+    expect(f.nativeElement.querySelector('form')).toBeNull();
+    c.save();
+    expect(f.nativeElement.textContent).not.toContain('Writing is unavailable');
   });
 
   it('moderates the displayed public revision and refreshes on conflicts', () => {

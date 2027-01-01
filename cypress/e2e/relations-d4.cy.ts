@@ -1,5 +1,5 @@
 // Run through relations-d4.cjs with the isolated HTTPS fixture. Product metadata
-// is synthetic. All relation, authorization and review requests reach Kestrel.
+// is synthetic. Only the explicitly labelled unresolved case stubs review decisions.
 describe('D4 product relationships', {scrollBehavior:'center'}, () => {
   const panel = 'app-product-relations-editor';
   const shelves = 'app-related-products';
@@ -86,5 +86,70 @@ describe('D4 product relationships', {scrollBehavior:'center'}, () => {
       cy.get('app-product-details h1').should('contain.text','Fixture');
       cy.get(shelves+' section').should('not.exist');
     });
+  });
+});
+
+describe('D5c review eligibility on the isolated catalog', {scrollBehavior:'center'}, () => {
+  const panel = 'app-product-reviews';
+  function visit(role:'buyer'|'owner',code='en',moderate=false) {
+    cy.task('a6Session',role,{log:false}).then((data:any) => {
+      const id = data.fixture.product;
+      cy.intercept('GET','**/api/products/'+id,{body:{id,name:'Synthetic D5c',price:30,productPhotos:[],description:'Test'}});
+      cy.intercept('GET','**/api/productvariants/product/'+id,{body:[]});
+      cy.intercept('GET','**/api/NotificationSubscription/check*',{body:false});
+      cy.visit(moderate ? '/admin/operations/reviews' : '/shop/'+id,{onBeforeLoad(win) {
+        win.localStorage.setItem('token',JSON.stringify(data.token));
+        win.localStorage.setItem('ls-lang',JSON.stringify({code,dir:['fa','ar'].includes(code)?'rtl':'ltr',source:'user'}));
+      }});
+    });
+    cy.get('#cookie-consent button.secondary').click();
+  }
+
+  it('distinguishes an intercepted unresolved decision and retries once using localized labels', () => {
+    let calls = 0;
+    cy.intercept('GET','**/api/products/*/review-eligibility',req => {
+      calls++;
+      req.reply({body:{enabled:true,canWrite:calls===2,canAppeal:false,mine:null,unresolved:calls!==2}});
+    });
+    visit('buyer');
+    cy.get(panel).should('contain.text','couldn’t verify').and('not.contain.text','Writing is unavailable');
+    cy.contains(panel+' button','Refresh').click();
+    cy.contains(panel+' button','Write a review').should('be.visible');
+    cy.then(() => expect(calls).to.equal(2));
+    cy.viewport(390,844);
+    for (const [locale,words] of [['de','noch nicht prüfen'],['fa','هنوز نتوانستیم'],['ar','لم نتمكن بعد']]) {
+      visit('buyer',locale);
+      cy.get('html').should('have.attr','dir',locale==='de'?'ltr':'rtl');
+      cy.get(panel+' p[role=status]').should('contain.text',words);
+      cy.get(panel+' p[role=status] button').should('be.enabled');
+    }
+  });
+
+  it('submits using the older verified order behind twenty disputes and publishes after moderation', () => {
+    // Spies only. Authentication, translations and every review response are served by Kestrel.
+    cy.intercept('GET','**/api/products/*/review-eligibility').as('eligibility');
+    cy.intercept('POST','**/api/products/*/reviews').as('submitOlder');
+    visit('owner');
+    cy.wait('@eligibility').its('response.body.canWrite').should('eq',false);
+    cy.get(panel).should('contain.text','Writing is unavailable');
+    visit('buyer');
+    cy.wait('@eligibility').then(({response}) => {
+      expect(response?.statusCode).to.equal(200);
+      expect(response?.headers['cache-control']).to.include('no-store');
+      expect(response?.body).to.deep.equal({enabled:true,canWrite:true,canAppeal:false,mine:null,unresolved:false});
+    });
+    cy.contains(panel+' button','Write a review').click();
+    cy.get(panel+' input[type=radio]').first().check();
+    cy.get(panel+' textarea').type('Synthetic historical purchase');
+    cy.get(panel+' button[type=submit]').click();
+    cy.wait('@submitOlder').its('response.statusCode').should('eq',200);
+    cy.get(panel).should('contain.text','Awaiting moderation').and('not.contain.text','Writing is unavailable');
+    visit('owner','en',true);
+    cy.contains('article','Synthetic historical purchase').within(() => cy.contains('button','Approve').click());
+    cy.contains('Decision recorded').should('be.visible');
+    visit('buyer','de');
+    cy.get(panel+' article').should('contain.text','Verifizierter Kauf').and('contain.text','Synthetic historical purchase');
+    cy.get(panel+' meter').last().should('have.prop','value',1);
+    cy.contains(panel+' button','Bewertung bearbeiten').should('exist');
   });
 });

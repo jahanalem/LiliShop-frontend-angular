@@ -10,7 +10,7 @@ export interface ReviewPage {
   filtered:number; items:ReviewCard[];
 }
 interface OwnReview { id:string; version:number; text:ReviewText; decision:string; reason:string|null; hidden:boolean }
-export interface Eligibility { enabled:boolean; canWrite:boolean; canAppeal:boolean; mine:OwnReview|null }
+export interface Eligibility { enabled:boolean; unresolved?:boolean; canWrite:boolean; canAppeal:boolean; mine:OwnReview|null }
 export interface QueueItem extends Omit<OwnReview,'reason'> {
   productId:number; published:ReviewText|null; verified:boolean; held:boolean; reported:{text:ReviewText;reason:string}|null;
   history:{version:number; revision:number; action:string; reason:string|null; at:string}[];
@@ -19,6 +19,7 @@ export interface ReviewQueue { enabled:boolean; total:number; items:QueueItem[] 
 export const concerns = ['Spam','Privacy','Abuse','OffTopic','Fraud'];
 
 export function reviewFailure(error:{status:number; error?:{code?:string}}): string {
+  if (error.status === 503 && error.error?.code === 'review_unresolved') return 'Unresolved';
   if (error.status === 429) return 'Limit';
   if (error.status === 409) return error.error?.code === 'review_proof' ? 'Proof' : 'Conflict';
   return [400,413,422].includes(error.status) ? 'Invalid' : 'Error';

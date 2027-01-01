@@ -18,8 +18,8 @@ async function run() {
       config:{baseUrl:url,video:false,screenshotOnRunFailure:false,trashAssetsBeforeRuns:false,
         blockHosts:['*.stripe.com','stripe.com','*.paypal.com','*.googleapis.com','*.gstatic.com','*.google.com','*.cloudinary.com']}
     });
-    if (result.failures || result.totalPassed!==1 || result.totalFailed || result.totalSkipped || result.totalPending)
-      throw Error('D4 browser journey incomplete');
+    if (result.failures || result.totalPassed!==3 || result.totalFailed || result.totalSkipped || result.totalPending)
+      throw Error('D4 and D5c browser journeys incomplete');
   } finally { fs.writeFileSync(marker+'.done','done',{flag:'wx'}); }
 }
 run().catch(() => { console.error('D4 browser fixture failed'); process.exitCode=1; });

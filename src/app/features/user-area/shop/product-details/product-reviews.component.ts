@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inj
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { Observable, Subscription, forkJoin, map, of } from 'rxjs';
+import { Observable, Subscription, map } from 'rxjs';
 import { operationsText } from 'src/app/core/i18n/operations-text';
 import { TranslationService } from 'src/app/core/i18n/translation.service';
 import { AccountService } from 'src/app/core/services/account.service';
@@ -23,6 +23,7 @@ export class ProductReviewsComponent {
   private readonly feedback = viewChild<ElementRef<HTMLElement>>('feedback');
   readonly data = signal<ReviewPage|null>(null);
   readonly eligibility = signal<Eligibility|null>(null);
+  readonly checking = signal(false);
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
@@ -39,6 +40,7 @@ export class ProductReviewsComponent {
   reporting = '';
   reason = '';
   private read?:Subscription;
+  private author?:Subscription;
   private write?:Subscription;
 
   constructor() {
@@ -54,38 +56,63 @@ export class ProductReviewsComponent {
         this.sort = 'recent';
         this.title = this.body = '';
         this.score = 0;
-        this.refresh(1, product, account);
+        this.refresh();
+        this.loadEligibility(product, account);
       });
     });
-    inject(DestroyRef).onDestroy(() => { this.read?.unsubscribe(); this.write?.unsubscribe(); });
+    inject(DestroyRef).onDestroy(() => { this.read?.unsubscribe(); this.author?.unsubscribe(); this.write?.unsubscribe(); });
   }
 
   t(key:string) { return operationsText(this.translations,'Review'+key); }
   average(n:number) { return n.toLocaleString(this.language.currentCode(),{maximumFractionDigits:1,minimumFractionDigits:1}); }
   date(at:string) { return new Date(at).toLocaleDateString(this.language.currentCode()); }
 
-  refresh(page = 1, product = this.product(), account = this.user()) {
+  // Public paging and sorting never need a fresh read of private purchase evidence.
+  refresh(page = 1) {
+    const product = this.product();
     this.read?.unsubscribe();
     this.error.set('');
     this.loading.set(true);
     this.writing = false;
     this.reporting = '';
     this.page = page;
-    this.read = forkJoin({
-      data:this.api.page(product,page,this.sort,this.rating),
-      eligibility:account ? this.api.eligibility(product) : of(null)
-    }).subscribe({
-      next: result => {
-        this.data.set(result.data);
-        this.eligibility.set(result.eligibility);
+    this.read = this.api.page(product,page,this.sort,this.rating).subscribe({
+      next: data => {
+        if (product !== this.product()) return;
+        this.data.set(data);
         this.loading.set(false);
       },
       error: () => {
+        if (product !== this.product()) return;
         this.data.set(null);
-        this.eligibility.set(null);
         this.error.set('Error');
         this.loading.set(false);
       }
+    });
+  }
+
+  retryEligibility() {
+    if (!this.checking() && !this.saving()) this.loadEligibility(this.product(), this.user());
+  }
+
+  reload() {
+    this.refresh(this.page);
+    this.retryEligibility();
+  }
+
+  private loadEligibility(product:number, account:number) {
+    this.author?.unsubscribe();
+    this.eligibility.set(null);
+    this.checking.set(!!account);
+    if (!account) return;
+    const accept = (result:Eligibility) => {
+      if (account !== this.user() || product !== this.product()) return;
+      this.eligibility.set(result.unresolved ? {...result, canWrite:false} : result);
+      this.checking.set(false);
+    };
+    this.author = this.api.eligibility(product).subscribe({
+      next: accept,
+      error: () => accept({enabled:true,unresolved:true,canWrite:false,canAppeal:false,mine:null})
     });
   }
 
@@ -112,18 +139,26 @@ export class ProductReviewsComponent {
   }
   private send(request:Observable<unknown>, notice:string) {
     if (this.saving() || this.loading()) return;
+    const product = this.product(), account = this.user();
     this.saving.set(true);
     this.notice.set('');
     this.error.set('');
     this.write = request.subscribe({
       next: () => {
+        if (account !== this.user() || product !== this.product()) return;
         this.saving.set(false);
         this.notice.set(notice);
         this.refresh(this.page);
+        if (notice === 'Saved') this.loadEligibility(product, account);
         this.feedback()?.nativeElement.focus();
       },
       error: error => {
+        if (account !== this.user() || product !== this.product()) return;
         this.saving.set(false);
+        if (notice === 'Saved' && (error.status === 409 || error.status === 503)) {
+          this.writing = false;
+          this.loadEligibility(product, account);
+        }
         this.error.set(reviewFailure(error));
         this.feedback()?.nativeElement.focus();
       }

@@ -1,10 +1,10 @@
-@if (data()?.enabled || eligibility()?.enabled || error() || loading()) {
-  <section class="reviews" aria-labelledby="review-heading" [attr.aria-busy]="loading() || saving()">
+@if (data()?.enabled || eligibility()?.enabled || error() || loading() || checking()) {
+  <section class="reviews" aria-labelledby="review-heading" [attr.aria-busy]="loading() || saving() || checking()">
     <h2 id="review-heading">{{t('Title')}}</h2>
     <div #feedback role="status" tabindex="-1">
       @if (error()) {
-        {{t(error())}} <button mat-button (click)="refresh(page)">{{t('Refresh')}}</button>
-      } @else if (loading()) { {{t('Loading')}} }
+        {{t(error())}} <button mat-button (click)="reload()">{{t('Refresh')}}</button>
+      } @else if (loading() || checking()) { {{t('Loading')}} }
       @else if (notice()) { {{t(notice())}} }
     </div>
     @if (data()?.enabled || eligibility()?.enabled) {
@@ -38,9 +38,13 @@
             <button mat-stroked-button [disabled]="saving() || loading()" (click)="appeal()">{{t('Appeal')}}</button>
           }
         }
-        @if (state.canWrite && !writing) {
+        @if (state.unresolved && error() !== 'Unresolved') {
+          <p role="status">{{t('Unresolved')}}
+            <button mat-button [disabled]="saving() || checking()" (click)="retryEligibility()">{{t('Refresh')}}</button>
+          </p>
+        } @else if (state.canWrite && !writing) {
           <button mat-flat-button [disabled]="saving() || loading()" (click)="edit()">{{t(state.mine?'Edit':'Write')}}</button>
-        } @else if (!state.canWrite) { <p>{{t('Ineligible')}}</p> }
+        } @else if (!state.canWrite && !state.unresolved && !state.mine) { <p>{{t('Ineligible')}}</p> }
         @if (state.canWrite && writing) {
           <form (ngSubmit)="save()" #editor="ngForm">
             <fieldset [disabled]="saving()">
