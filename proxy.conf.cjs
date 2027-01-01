@@ -1,5 +1,13 @@
-// Preserve the browser's Host and Origin for checkout and secure guest cookies.
-const api = { target: 'https://localhost:6001', secure: true, changeOrigin: false };
+const { readFileSync } = require('node:fs');
+
+// Preserve Host and Origin. Some Node releases reject the trusted self-signed
+// localhost leaf in the system store. Scope its public PEM to Kestrel only.
+const api = {
+  target: 'https://localhost:6001',
+  secure: true,
+  changeOrigin: false,
+  ca: process.env.LILISHOP_DEV_CERT ? readFileSync(process.env.LILISHOP_DEV_CERT) : undefined,
+};
 
 module.exports = {
   '/api/**': { ...api, ws: true },
