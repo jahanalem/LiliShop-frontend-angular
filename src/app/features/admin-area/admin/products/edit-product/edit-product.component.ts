@@ -1,5 +1,6 @@
 import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service';
 import { PhotoEditorComponent } from 'src/app/shared/components/photo-editor/photo-editor.component';
+import { ProductRelationsEditorComponent } from './product-relations-editor.component';
 import { ProductVariantsEditorComponent } from './product-variants-editor/product-variants-editor.component';
 import { MatButtonModule } from '@angular/material/button';
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, computed, signal, inject } from '@angular/core';
@@ -79,7 +80,7 @@ const EMPTY_FORM_MODEL: ProductFormModel = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
   imports: [
-    TranslatePipe,FormField, FormsModule, MatFormFieldModule, MatInputModule, MatTableModule, MatIconModule, MatSelectModule, MatCheckboxModule, MatTooltipModule, MatTabsModule, MatDatepickerModule, MatTimepickerModule, MatNativeDateModule, PhotoEditorComponent, ProductVariantsEditorComponent, MatButtonModule],
+    ProductRelationsEditorComponent, TranslatePipe,FormField, FormsModule, MatFormFieldModule, MatInputModule, MatTableModule, MatIconModule, MatSelectModule, MatCheckboxModule, MatTooltipModule, MatTabsModule, MatDatepickerModule, MatTimepickerModule, MatNativeDateModule, PhotoEditorComponent, ProductVariantsEditorComponent, MatButtonModule],
 })
 export class EditProductComponent implements OnInit, OnDestroy {
   readonly shopCurrency = inject(ShopCurrencyService);

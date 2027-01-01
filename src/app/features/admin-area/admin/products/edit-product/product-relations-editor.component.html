@@ -1,0 +1,48 @@
+@if (!disabled()) {
+  <section aria-labelledby="relations-title" [attr.aria-busy]="busy()">
+    <h3 id="relations-title">{{label('Editor')}}</h3>
+    <p>{{label('Hint')}}</p>
+    <p #feedback role="status" tabindex="-1">
+      @if (busy()) { {{label('Loading')}} } @else if (message()) { {{label(message())}} }
+    </p>
+    <button mat-button [disabled]="busy()" (click)="reload()">{{label('Refresh')}}</button>
+    @if (revision>=0) {
+      <fieldset [disabled]="busy() || message()==='Conflict'">
+        <form class="line" (ngSubmit)="search()">
+          <label>{{label('Search')}} <input type="search" maxlength="80" name="query" [(ngModel)]="query"></label>
+          <button mat-stroked-button type="submit" [disabled]="!query.trim()">{{label('Find')}}</button>
+          <label>{{label('Kind')}} <select name="kind" [(ngModel)]="kind">
+            @for (k of kinds; track k) { <option [value]="k">{{label(k)}}</option> }
+          </select></label>
+        </form>
+        <ul>
+          @for (target of results(); track target.id) {
+            <li>
+              <bdi>{{target.name}} #{{target.id}}</bdi>
+              @if (!target.available) { <strong>{{label(target.active?'Unavailable':'Inactive')}}</strong> }
+              <button mat-button [disabled]="selected(target.id) || rows().length>=24" (click)="add(target)">
+                {{label(selected(target.id)?'Selected':'Add')}}
+              </button>
+            </li>
+          }
+        </ul>
+        <h4>{{label('Order')}} · {{rows().length}} / 24</h4>
+        <ol>
+          @for (row of rows(); track row.target.id; let i=$index) {
+            <li>
+              {{i+1}} <bdi>{{row.target.name}} #{{row.target.id}}</bdi>
+              @if (!row.target.available) { <strong>{{label(row.target.active?'Unavailable':'Inactive')}}</strong> }
+              <select [attr.aria-label]="label('Kind')+' '+row.target.name" [ngModel]="row.kind" (ngModelChange)="setKind(i,$event)">
+                @for (key of kinds; track key) { <option [value]="key">{{label(key)}}</option> }
+              </select>
+              <button mat-button [disabled]="$first" (click)="move(i,-1)">{{label('Up')}}</button>
+              <button mat-button [disabled]="$last" (click)="move(i,1)">{{label('Down')}}</button>
+              <button mat-button (click)="remove(row.target.id)">{{label('Remove')}}</button>
+            </li>
+          }
+        </ol>
+        <button mat-flat-button [disabled]="!dirty() || busy() || message()==='Conflict'" (click)="save()">{{label('Save')}}</button>
+      </fieldset>
+    }
+  </section>
+}

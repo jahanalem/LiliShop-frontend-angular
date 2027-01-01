@@ -196,6 +196,9 @@
           {{ TranslationKeys.Admin.Products.Save | translate }}
         </button>
       </form>
+      @if (adminProduct()?.id; as id) {
+        <app-product-relations-editor [product]="id" />
+      }
     </div>
 
     <div class="form-right admin-form-card">

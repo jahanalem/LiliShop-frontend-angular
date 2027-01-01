@@ -1,0 +1,29 @@
+@if (data(); as items) {
+  @for (shelf of [{key:'Similar',rows:items.similar},{key:'Complementary',rows:items.complementary}]; track shelf.key) {
+    @if (shelf.rows.length) {
+      <section [attr.aria-labelledby]="'related-'+shelf.key">
+        <h2 [id]="'related-'+shelf.key">{{label(shelf.key)}}</h2>
+        <ul>
+          @for (item of shelf.rows; track item.id) {
+            <li>
+              <a [routerLink]="['/shop',item.id]">
+                <div class="photo">
+                  @if (!broken().has(item.id) && (item.picturePublicId || item.pictureUrl)) {
+                    <img [ngSrc]="item.picturePublicId || item.pictureUrl" alt="" width="287" height="287"
+                      sizes="(max-width: 600px) 44vw, 22vw" (error)="fallback(item.id)" />
+                  } @else { <mat-icon aria-hidden="true">image_not_supported</mat-icon> }
+                </div>
+                <bdi>{{item.name}}</bdi>
+                <span>
+                  @if (item.from) { {{label('From')}} }
+                  <strong>{{item.price | money:item.currency}}</strong>
+                  @if (item.previousPrice !== null) { <s>{{item.previousPrice | money:item.currency}}</s> }
+                </span>
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+}

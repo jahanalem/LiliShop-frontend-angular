@@ -1,3 +1,4 @@
+import { RelatedProductsComponent } from './related-products.component';
 import { ProductReviewsComponent } from './product-reviews.component';
 import { MoneyPipe } from 'src/app/shared/pipes/money.pipe';
 import { ShopCurrencyService } from 'src/app/core/services/shop-currency.service';
@@ -45,7 +46,7 @@ interface SelectorValue {
     styleUrls: ['./product-details.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: true,
-  imports: [ProductReviewsComponent, MoneyPipe, TranslatePipe, CommonModule, RouterModule, ProductGalleryComponent, MatButtonModule, MatIconModule]
+  imports: [RelatedProductsComponent, ProductReviewsComponent, MoneyPipe, TranslatePipe, CommonModule, RouterModule, ProductGalleryComponent, MatButtonModule, MatIconModule]
 })
 export class ProductDetailsComponent implements OnInit, OnDestroy {
   readonly shopCurrency = inject(ShopCurrencyService);

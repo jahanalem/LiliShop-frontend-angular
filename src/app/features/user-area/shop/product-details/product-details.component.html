@@ -129,5 +129,8 @@
       }
     </div>
   </div>
-  @if (product().id) { <app-product-reviews [product]="product().id" /> }
+  @if (product().id) {
+    <app-product-reviews [product]="product().id" />
+    <app-related-products [product]="product().id" />
+  }
 </section>
