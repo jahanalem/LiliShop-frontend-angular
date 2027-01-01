@@ -248,14 +248,18 @@ describe('isolated guest purchase', () => {
 });
 
 describe('registered billing recovery', () => {
-  const key = 'lilishop.checkout.v1:42';
+  const key = 'lilishop.checkout.v2:42';
+  const checkoutId = '51000000-0002-4111-8111-000000000001';
+  const registeredView = () => ({ ...view(), id: checkoutId });
   let checkout: CheckoutService;
   let http: HttpTestingController;
   beforeEach(() => {
     localStorage.removeItem(key);
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
       { provide: AccountService, useValue: { currentUser$: of({ id: 42, email: 'test@example.invalid', token: 'fixture' }) } },
-      { provide: BasketService, useValue: {} }
+      { provide: BasketService, useValue: { getCurrentBasketValue: () => ({
+        id: 'registered', items: [{ id: 1, productVariantId: 7, quantity: 1 }],
+      }) } }
     ] });
     checkout = TestBed.inject(CheckoutService);
     http = TestBed.inject(HttpTestingController);
@@ -275,20 +279,24 @@ describe('registered billing recovery', () => {
     expect(start.request.body.purchase.billToAddress).toEqual(billToAddress);
     start.error(new ProgressEvent('error'));
     await started;
-    expect(localStorage.getItem(key)).not.toContain(billToAddress.street);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ requestKey: order.shippingQuote.requestKey, checkoutId: null, quoted: true });
     const plan = firstValueFrom(checkout.deliveryPlan());
     await new Promise(resolve => setTimeout(resolve, 0));
     const lookup = http.expectOne(r => r.url.endsWith('/checkout/by-request/' + order.shippingQuote.requestKey));
-    expect(lookup.request.method).toBe('GET');
-    lookup.flush({ found: true, checkout: view() });
-    expect(await plan).toMatchObject({ kind: 'saved', input: { billToAddress } });
-    expect(localStorage.getItem(key)).not.toContain(billToAddress.street);
+    expect(lookup.request.method).toBe('POST');
+    expect(lookup.request.body).toEqual({ basketId: order.basketId, lines });
+    lookup.flush({ found: true, checkout: registeredView(), recovery: {
+      shipToAddress: address, deliveryMethodId: 1, lines, shippingQuote: order.shippingQuote, matchesBasket: true
+    } });
+    expect(await plan).toMatchObject({ kind: 'saved', input: order, view: { id: checkoutId, billToAddress } });
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ requestKey: order.shippingQuote.requestKey, checkoutId, quoted: true });
+    expect(localStorage.getItem('lilishop.checkout.v1:42')).toBeNull();
   });
 
   it('blocks a changed billing address in the accepted response', async () => {
     const started = firstValueFrom(checkout.prepareCheckout(input()));
     await vi.waitFor(() => expect(localStorage.getItem(key)).toBeTruthy());
-    http.expectOne(r => r.url.endsWith('/checkout/quoted')).flush({ ...view(), billToAddress: address });
+    http.expectOne(r => r.url.endsWith('/checkout/quoted')).flush({ ...registeredView(), billToAddress: address });
     await expect(started).rejects.toMatchObject({ error: { code: 'shipping_terms_mismatch' } });
   });
 
@@ -297,7 +305,7 @@ describe('registered billing recovery', () => {
     await vi.waitFor(() => expect(localStorage.getItem(key)).toBeTruthy());
     const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
     expect(start.request.body.purchase.billToAddress).toBeUndefined();
-    start.flush({ ...view(), billToAddress: null });
-    await expect(started).resolves.toMatchObject({ id: 'checkout' });
+    start.flush({ ...registeredView(), billToAddress: null });
+    await expect(started).resolves.toMatchObject({ id: checkoutId });
   });
 });

@@ -67,7 +67,13 @@ export const jwtInterceptor: HttpInterceptorFn = (request: HttpRequest<unknown>,
         // the original caller. They do not indicate that refresh failed.
         return refreshed.pipe(
           switchMap(candidate => sameSession(token,candidate) && stored()===candidate
-            ? next(request.clone({setHeaders:{Authorization:`Bearer ${candidate}`}}))
+            ? next(request.clone({setHeaders:{Authorization:`Bearer ${candidate}`}})).pipe(
+                catchError(retryError => {
+                  // A rejected replacement bearer ends this session only. Business
+                  // failures and a newer login must not trigger a second refresh.
+                  if (retryError.status === 401 && stored() === candidate) accountService.logout();
+                  return throwError(() => retryError);
+                }))
             : throwError(() => error))
         );
       }

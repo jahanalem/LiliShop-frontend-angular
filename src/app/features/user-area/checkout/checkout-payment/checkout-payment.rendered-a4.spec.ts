@@ -20,7 +20,10 @@ const stripeConstructor=vi.fn(function(){return stripe;});
 const stripe={confirmCardPayment:vi.fn(),elements:()=>({create:()=>({mount:vi.fn(),on:vi.fn(),update:vi.fn(),destroy:vi.fn()})})};
 @Component({selector:'app-text-input',template:'',inputs:['label','field']}) class TextFieldStub {}
 describe('rendered A4 payment states',()=>{
-  const ready={id:'saved',attemptId:'attempt',state:'Ready',orderId:1,expiresAt:'2026-10-23T06:20:00Z',subtotal:60,shipping:5,total:65,currency:'eur',reviewReason:null};
+  const quoteKey = '51000000-0001-4111-8111-000000000001';
+  const key = 'lilishop.checkout.v2:1';
+  const legacyKey = 'lilishop.checkout.v1:1';
+  const ready={id:'51000000-0001-4111-8111-000000000002',attemptId:'attempt',state:'Ready',orderId:1,expiresAt:'2026-10-23T06:20:00Z',subtotal:60,shipping:5,total:65,currency:'eur',reviewReason:null};
   function render(overrides:any={}, useHttp = false) {
     const service={availability:vi.fn().mockReturnValue(of({canStart:true})),
       paymentConfiguration:vi.fn().mockReturnValue(of({publishableKey:'pk_test_deployment'})),retainedStatus:vi.fn().mockReturnValue(of(null)),prepareCheckout:vi.fn().mockReturnValue(of(ready)),
@@ -39,7 +42,7 @@ describe('rendered A4 payment states',()=>{
           basketId:'basket', deliveryMethodId:1,
           shipToAddress:{firstName:'Test',lastName:'Buyer',street:'Test',city:'Test',state:'Test',zipCode:'10000',countryCode:'DE'},
           lines:[{productId:40,productVariantId:41,quantity:1},{productId:36,productVariantId:37,quantity:1}],
-          shippingQuote:{id:'quote',requestKey:'quote-key',deliveryMethodId:1,service:'standard',
+          shippingQuote:{id:'quote',requestKey:quoteKey,deliveryMethodId:1,service:'standard',
             ruleVersion:'synthetic',currency:'eur',subtotal:7600,shipping:5,total:7605}
         })
       })},
@@ -104,7 +107,7 @@ describe('rendered A4 payment states',()=>{
   });
   it('waits for confirmation authorization and never navigates based on browser success',async()=>{
     const pending=new Subject<any>();const {fixture,component,service,router}=render({confirmation:vi.fn().mockReturnValue(pending)});
-    const submitted=component.submitOrder();await Promise.resolve();await Promise.resolve();expect(service.confirmation).toHaveBeenCalledWith('saved');expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
+    const submitted=component.submitOrder();await Promise.resolve();await Promise.resolve();expect(service.confirmation).toHaveBeenCalledWith(ready.id);expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
     pending.next({checkout:ready,clientSecret:'synthetic-secret'});pending.complete();await submitted;expect(stripe.confirmCardPayment).toHaveBeenCalledOnce();expect(router.navigate).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(0);fixture.detectChanges();expect(router.navigate).not.toHaveBeenCalled();fixture.destroy();
   });
@@ -168,7 +171,6 @@ describe('rendered A4 payment states',()=>{
   });
 
   it('handles a 503 after card entry once, retaining the two-item request without replay or a global toast', async () => {
-    const key = 'lilishop.checkout.v1:1';
     localStorage.removeItem(key);
     const {fixture, component} = render({}, true);
     const http = TestBed.inject(HttpTestingController);
@@ -201,10 +203,12 @@ describe('rendered A4 payment states',()=>{
       expect(component.isActivatedSubmitButton()).toBe(false);
       expect(component.cardNumber!.mount).toHaveBeenCalledOnce();
       expect(component.cardNumber!.update).toHaveBeenLastCalledWith(expect.objectContaining({disabled:false}));
-      expect(JSON.parse(localStorage.getItem(key)!).requestKey).toBe(start.request.body.purchase.requestKey);
+      expect(start.request.body.purchase.requestKey).toBe(quoteKey);
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ requestKey: quoteKey, checkoutId: null, quoted: true });
+      expect(localStorage.getItem(legacyKey)).toBeNull();
       expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
       http.verify();
-    } finally { fixture.destroy(); localStorage.removeItem(key); }
+    } finally { fixture.destroy(); localStorage.removeItem(key); localStorage.removeItem(legacyKey); }
   });
 
   it('keeps saved status readable during a pause even if a Ready response arrives later', async () => {
@@ -262,7 +266,7 @@ describe('rendered A4 payment states',()=>{
     const {fixture,component,router}=render({status});
     try {
       await component.submitOrder();await vi.advanceTimersByTimeAsync(46000);
-      expect(router.navigate).toHaveBeenCalledWith(['checkout/success'],{queryParams:{checkout:'saved'}});
+      expect(router.navigate).toHaveBeenCalledWith(['checkout/success'],{queryParams:{checkout:ready.id}});
       expect(stripe.confirmCardPayment).toHaveBeenCalledOnce();
     } finally { fixture.destroy(); }
   });
@@ -389,10 +393,10 @@ describe('rendered A4 payment states',()=>{
   });
 
   it('submits the two current coats once after a rejected earlier request without a checkout ID', async () => {
-    const key = 'lilishop.checkout.v1:1';
+    const oldRequestKey = '51000000-0001-4111-8111-000000000003';
     const original = {basketId: 'old', deliveryMethodId: 1, lines: [{productId: 5, quantity: 1}],
       shipToAddress: {firstName:'Test', lastName:'Buyer', street:'Road', city:'Test', state:'Test', zipCode:'10000'}};
-    localStorage.setItem(key, JSON.stringify({requestKey:'old-key', fingerprint:JSON.stringify(original), checkoutId:null}));
+    localStorage.setItem(legacyKey, JSON.stringify({requestKey:oldRequestKey, fingerprint:JSON.stringify(original), checkoutId:null}));
     const {fixture, component} = render({}, true);
     const http = TestBed.inject(HttpTestingController);
     try {
@@ -404,28 +408,31 @@ describe('rendered A4 payment states',()=>{
       expect(submit.disabled).toBe(false);
       submit.click();
       await vi.advanceTimersByTimeAsync(0);
-      const lookup = http.expectOne(r => r.url.endsWith('/checkout/resolve'));
-      expect(lookup.request.body).toEqual({...original, requestKey:'old-key'});
+      const lookup = http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/by-request/' + oldRequestKey));
+      expect(lookup.request.body).toBeNull();
+      expect(localStorage.getItem(legacyKey)).toBeNull();
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ requestKey: oldRequestKey, checkoutId: null, quoted: false });
       lookup.flush({found:false});
       await vi.advanceTimersByTimeAsync(0);
       const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
-      expect(start.request.body.purchase.requestKey).toBe('quote-key');
+      expect(start.request.body.purchase.requestKey).toBe(quoteKey);
       expect(start.request.body.purchase.lines).toEqual([
         {productId:36,productVariantId:37,quantity:1}, {productId:40,productVariantId:41,quantity:1}
       ]);
-      const checkout = {...ready, id:'coats', shippingQuoteId:'quote', subtotal:7600, shipping:5, total:7605};
+      const checkout = {...ready, shippingQuoteId:'quote', subtotal:7600, shipping:5, total:7605};
       start.flush(checkout);
       await vi.advanceTimersByTimeAsync(0);
-      http.expectOne(r => r.url.endsWith('/checkout/coats/confirmation')).flush({checkout, clientSecret:'synthetic'});
+      http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/confirmation')).flush({checkout, clientSecret:'synthetic'});
       await vi.advanceTimersByTimeAsync(5);
-      http.expectOne(r => r.url.endsWith('/checkout/coats')).flush({...checkout, state:'Verifying'});
+      http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id)).flush({...checkout, state:'Verifying'});
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ requestKey: quoteKey, checkoutId: checkout.id, quoted: true });
       expect(stripe.confirmCardPayment).toHaveBeenCalledOnce();
       expect(component.checkout()?.total).toBe(7605);
       expect(component.checkout()?.state).toBe('Verifying');
       expect(component.statusMessage()).not.toContain('purchase changed');
       expect(component.isActivatedSubmitButton()).toBe(true);
       http.verify();
-    } finally { fixture.destroy(); localStorage.removeItem(key); }
+    } finally { fixture.destroy(); localStorage.removeItem(key); localStorage.removeItem(legacyKey); }
   });
 
   it('offers a retry instead of replaying the old basket when its lookup is unavailable', async () => {
@@ -460,7 +467,7 @@ describe('rendered A4 payment states',()=>{
       expect(service.confirmation).not.toHaveBeenCalled();
       expect(stripe.confirmCardPayment).not.toHaveBeenCalled();
       await component.cancelSavedCheckout();
-      expect(service.cancelSavedCheckout).toHaveBeenCalledWith('saved');
+      expect(service.cancelSavedCheckout).toHaveBeenCalledWith(ready.id);
       expect(component.checkout()).toBeNull();
       expect(component.isActivatedSubmitButton()).toBe(false);
     } finally { fixture.destroy(); }
@@ -483,6 +490,6 @@ describe('rendered A4 payment states',()=>{
   });
   it('navigates only when server status is PaymentVerified',async()=>{
     const {fixture,component,router}=render({status:vi.fn().mockReturnValue(of({...ready,state:'PaymentVerified'}))});
-    await component.submitOrder();await vi.advanceTimersByTimeAsync(0);expect(router.navigate).toHaveBeenCalledWith(['checkout/success'],{queryParams:{checkout:'saved'}});fixture.destroy();
+    await component.submitOrder();await vi.advanceTimersByTimeAsync(0);expect(router.navigate).toHaveBeenCalledWith(['checkout/success'],{queryParams:{checkout:ready.id}});fixture.destroy();
   });
 });

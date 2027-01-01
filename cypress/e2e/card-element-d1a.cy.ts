@@ -2,6 +2,7 @@
 // The SDK is replaced before the consent loader can append a script. Block external hosts as well.
 describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' }, () => {
   const checkout = '03670d39-60c3-4f4b-af3d-7cf8e588af15';
+  const requestKey = '716b7cc8-c991-4941-ba12-c189c238bae0';
   const base = { totalMinor: 3625, currency: 'eur', subtotal: 30, shipping: 6.25, total: 36.25 };
   const basket = { id: 'isolated-basket', items: [
     { id: 1, productVariantId: 7, productName: 'Coat', quantity: 1, price: 30, pictureUrl: '/favicon.ico' }
@@ -37,14 +38,26 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       const path = new URL(req.url).pathname.slice(5);
       if (path === 'basket') return req.reply({ body: basket });
       if (req.method === 'POST') {
-        if (path === 'checkout/shipping-quotes') return req.reply({ body: {
-          ...base, id: 'offer', requestKey: 'stable', deliveryMethodId: 1, ruleVersion: 'test',
+        const quote = {
+          ...base, id: 'offer', requestKey, deliveryMethodId: 1, ruleVersion: 'test',
           service: 'standard', expiresAt, lines: [{ productId: 1, variantId: 7, quantity: 1, unitPriceMinor: 3000 }]
-        } });
+        };
+        if (path === 'checkout/shipping-quotes') return req.reply({body:quote});
+        if (path === 'checkout/by-request/' + requestKey) {
+          calls.reads++;
+          expect(Object.keys(req.body).sort()).to.deep.equal(['basketId','lines']);
+          if (otherOwner()) return req.reply({body:{found:false}});
+          const state = verified() ? 'PaymentVerified' :
+            ['interrupted','paypal-interrupted','paypal-close'].includes(scenario) ? 'Verifying' : 'Ready';
+          return req.reply({body:{found:true,checkout:{...view,state},recovery:{
+            shipToAddress:address,deliveryMethodId:1,lines:[{productId:1,productVariantId:7,quantity:1}],
+            shippingQuote:quote,matchesBasket:req.body.basketId===basket.id
+          }}});
+        }
         if (path === 'checkout/quoted' + (paymentProfile ? '/wallet/' + paymentProfile : '')) {
           calls.start++;
           expect(req.body.purchase.shipToAddress.street).to.equal(address.street);
-          expect(req.body.purchase.requestKey).to.equal('stable');
+          expect(req.body.purchase.requestKey).to.equal(requestKey);
           expect(req.headers['x-card-element-origin']).to.equal(pilot ? origin : undefined);
           return req.reply({ body: { ...view, state: 'Ready' } });
         }
@@ -355,7 +368,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
 
   // D5 characterization of the existing registered recovery format. This is
   // evidence of shared-device exposure, not a requirement to keep that format.
-  it('D5 exposes the pending registered shipping snapshot in local storage after logout', () => {
+  it('D5b keeps only opaque recovery references for a pending registered checkout after logout', () => {
     const {calls}=install('pending');
     cy.intercept('POST','**/api/account/logout',{statusCode:204}).as('logout');
     pay();
@@ -367,12 +380,13 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
     cy.location('pathname').should('eq','/account/login');
     cy.window({log:false}).should(win=>{
       expect(win.localStorage.getItem('token')===null,'session token removed').to.equal(true);
-      const saved=JSON.parse(win.localStorage.getItem('lilishop.checkout.v1:1') ?? 'null');
-      const input=JSON.parse(saved?.fingerprint ?? 'null');
-      const retained=input?.shipToAddress?.street===address.street &&
-        input?.shipToAddress?.lastName===address.lastName && input?.shipToAddress?.zipCode===address.zipCode;
-      expect(saved?.checkoutId===checkout,'original checkout retained').to.equal(true);
-      expect(retained,'shared-device shipping address still readable').to.equal(true);
+      expect(win.localStorage.getItem('lilishop.checkout.v1:1')===null,'no legacy form').to.equal(true);
+      const saved=JSON.parse(win.localStorage.getItem('lilishop.checkout.v2:1') ?? 'null');
+      expect(saved?.checkoutId===checkout && saved.requestKey===requestKey && saved.quoted===true &&
+        Object.keys(saved).length===3,'only original recovery identity retained').to.equal(true);
+      const data=JSON.stringify([win.localStorage,win.sessionStorage]);
+      expect([address.street,address.lastName,address.zipCode,'D1A_CANARY'].some(v=>data.includes(v)),
+        'no checkout contact or payment data').to.equal(false);
     });
     cy.then(()=>expect(calls).to.include({start:1,permission:1,confirmed:0}));
     clean();

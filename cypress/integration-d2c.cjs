@@ -27,7 +27,7 @@ async function run(){
  const fixtures=JSON.parse(fs.readFileSync(process.env.KEYS,'utf8').replace(/^\uFEFF/,''));
  const entries=Object.fromEntries(fixtures.filter(x=>x.Culture==='en').map(x=>[x.Key,x.Value]));
  const api=origin+'/api/';
- let forbidden=false, errors=0;
+ let forbidden=false, errors=0, awaitingSigned=false, basketDeletes=0;
  function receive(setup=false) {
   return new Promise((resolve,reject)=>{
     const socket=net.connect('\\\\.\\pipe\\'+pipe);
@@ -61,9 +61,11 @@ async function run(){
  stage='SETUP';
  const { first, second, checkout } = await receive(true);
  stage="SETUP_VALUES";
- check(first.email && first.password && second.email && second.password && checkout.orderId && checkout.epoch);
+ check(first.id && second.id && first.id !== second.id && first.email && first.password &&
+   second.email && second.password && checkout.orderId && checkout.epoch);
 
  async function client(identity) {
+   const calls = {starts:0, confirmations:0, lookups:0};
    const context = await browser.newContext({serviceWorkers:'block', acceptDownloads:false});
    const page = await context.newPage();
    page.setDefaultTimeout(15000);
@@ -85,9 +87,22 @@ async function run(){
        return route.continue();
      }
      if (!pathname.startsWith('/api/')) return route.continue();
-     if (request.method() === 'POST' && (['/api/account/login','/api/account/logout','/api/checkout/shipping-quotes',
-         '/api/checkout/quoted'].includes(pathname) || /^\/api\/checkout\/[a-f0-9-]{36}\/confirmation$/i.test(pathname)))
+     // This exact basket is synthetic on both reads and cleanup. Never forward a
+     // basket write to Redis or allow it before the signed payment exercise.
+     if (identity===first && awaitingSigned && request.method()==='DELETE' &&
+         pathname==='/api/basket' && url.search==='?id=address-book-basket') {
+       basketDeletes++;
+       return route.fulfill({status:204});
+     }
+     if (request.method() === 'POST') {
+       if (pathname === '/api/checkout/quoted') calls.starts++;
+       else if (/^\/api\/checkout\/[a-f0-9-]{36}\/confirmation$/i.test(pathname)) calls.confirmations++;
+       else if (/^\/api\/checkout\/by-request\/[a-f0-9-]{36}$/i.test(pathname)) calls.lookups++;
+       else if (!['/api/account/login','/api/account/logout','/api/checkout/shipping-quotes'].includes(pathname)) {
+         forbidden=true; return route.abort();
+       }
        return route.continue();
+     }
      if (request.method() !== 'GET') { forbidden=true; return route.abort(); }
      if (/^\/api\/(account\/currentuser|orders|invoices|authorization|checkout)(\/|$)/i.test(pathname)) return route.continue();
      if (pathname === '/api/basket') return route.fulfill({ json:{id:'address-book-basket',items:[{
@@ -101,6 +116,11 @@ async function run(){
    });
    page.on('pageerror', () => errors++);
    const cy = key => page.locator('[data-cy="'+key+'"]');
+   await signIn(page,cy,identity);
+   return {page, cy, calls};
+ }
+
+ async function signIn(page,cy,identity) {
    stage='ACCOUNT_LOGIN_PAGE';
    await page.goto(origin+'/account/login?returnUrl=/account/addresses',{waitUntil:'domcontentloaded'});
    const consent = page.locator('#cookie-consent');
@@ -115,7 +135,16 @@ async function run(){
    check(login.ok());
    stage='AUTHENTICATED_ADDRESS_BOOK';
    await cy('add-address').waitFor();
-   return {page, cy};
+ }
+
+ async function signOut(page) {
+   await page.locator('button.ls-header__user').click();
+   const [logout]=await Promise.all([page.waitForResponse(r=>r.url()===api+'account/logout'),
+     page.locator('button[mat-menu-item]').filter({hasText:entries['Nav.Logout']}).first().click()]);
+   lastStatus=logout.status();
+   check(logout.ok());
+   await page.waitForFunction(()=>!localStorage.getItem('token'));
+   await page.locator('[data-cy=email] input').waitFor();
  }
 
  async function apiCall(page, method, relative, body) {
@@ -236,13 +265,107 @@ async function run(){
  check(replay.body?.id===purchase.id&&replay.body.attemptId===purchase.attemptId);
  const checkoutPath='checkout/'+purchase.id;
  check((await apiCall(outsider.page,'GET',checkoutPath)).status===404);
+
+ // Interrupt this purchase before confirmation. The old client wrote a full draft
+ // before starting and would still have a null checkoutId after losing the response.
+ stage='INTERRUPTED_REGISTERED_START';
+ fs.writeFileSync(path.join(marker,'browser-pending.txt'),'done',{flag:'wx'});
+ await waitFor(path.join(marker,'browser-pending-checked.txt'));
+ const v1='lilishop.checkout.v1:'+first.id, v2='lilishop.checkout.v2:'+first.id;
+ const legacy={requestKey:quote.requestKey,checkoutId:null,fingerprint:JSON.stringify({
+   shippingQuote:quote,basketId:sent.basketId,deliveryMethodId:quote.deliveryMethodId,
+   shipToAddress:sent.shipToAddress,lines:sent.lines,separateBilling:true
+ })};
+ const privateValues=[first.email,shipping.address.street,billing.address.street,shipping.address.zipCode];
+ const lookupPath='checkout/by-request/'+quote.requestKey;
+ check(await owner.page.evaluate(({v1,legacy,street})=>{
+   localStorage.setItem('d5b-unrelated','keep');
+   localStorage.setItem(v1,JSON.stringify(legacy));
+   return localStorage.getItem(v1).includes(street);
+ },{v1,legacy,street:shipping.address.street}));
+
+ // Return only booleans. Storage snapshots, purchase evidence and credentials
+ // must never appear in the runner output, traces or coordination files.
+ async function assertMinimized() {
+   check(await owner.page.evaluate(({v2,key,id,privateValues})=>{
+     const keys=Object.keys(localStorage).filter(k=>k.startsWith('lilishop.checkout.'));
+     const value=JSON.parse(localStorage.getItem(v2)||'null');
+     const contents=JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage)]);
+     return keys.length===1 && keys[0]===v2 && value?.requestKey===key && value.checkoutId===id &&
+       value.quoted===true && Object.keys(value).sort().join(',')==='checkoutId,quoted,requestKey' &&
+       !privateValues.some(s=>contents.includes(s)) && localStorage.getItem('d5b-unrelated')==='keep';
+   },{v2,key:quote.requestKey,id:purchase.id,privateValues}));
+   check(owner.calls.starts===2 && owner.calls.confirmations===0 && !forbidden && errors===0);
+ }
+
+ async function resume() {
+   const [lookup]=await Promise.all([
+     owner.page.waitForResponse(r=>r.request().method()==='POST' && r.url()===api+lookupPath),
+     owner.page.goto(origin+'/checkout',{waitUntil:'domcontentloaded'})]);
+   lastStatus=lookup.status();
+   check(lookup.ok() && lookup.headers()['cache-control']?.includes('no-store'));
+   const probe=lookup.request().postDataJSON();
+   check(Object.keys(probe).every(k=>k==='basketId'||k==='lines') &&
+     !privateValues.some(s=>JSON.stringify(probe).includes(s)));
+   const {found,checkout:restored,recovery}=await lookup.json();
+   check(found && restored.id===purchase.id && restored.attemptId===purchase.attemptId &&
+     restored.state==='Ready' && restored.orderId===purchase.orderId && restored.totalMinor===quote.totalMinor &&
+     restored.financialHash===quote.financialHash && restored.billToAddress.street===billing.address.street &&
+     recovery.shipToAddress.street===shipping.address.street && recovery.shippingQuote.id===quote.id &&
+     recovery.deliveryMethodId===quote.deliveryMethodId);
+   await owner.page.waitForFunction(({ship,bill})=>
+     document.querySelectorAll('app-checkout-address app-text-input input')[2]?.value===ship &&
+     document.querySelector('app-purchase-address fieldset:disabled [data-address=street]')?.value===bill,
+     {ship:shipping.address.street,bill:billing.address.street});
+   await assertMinimized();
+ }
+ stage='ANGULAR_LEGACY_RECOVERY';
+ await resume();
+ ok('LOST_RESPONSE_MIGRATION_AND_OWNER_RECOVERY');
+
+ stage='REGISTERED_LOGOUT_SCRUB';
+ // Emulate another older tab writing the same draft after startup.
+ await owner.page.evaluate(({v1,legacy})=>localStorage.setItem(v1,JSON.stringify(legacy)),{v1,legacy});
+ await signOut(owner.page);
+ await assertMinimized();
+ ok('SHARED_DEVICE_LOGOUT_KEEPS_ONLY_OPAQUE_CHECKOUT_CORRELATION');
+
+ stage='DIFFERENT_CUSTOMER_SAME_DEVICE';
+ const priorLookups=owner.calls.lookups;
+ await signIn(owner.page,owner.cy,second);
+ await owner.page.goto(origin+'/checkout',{waitUntil:'domcontentloaded'});
+ await owner.page.locator('app-checkout-address').waitFor();
+ check(await owner.page.evaluate(values=>{
+   const view=document.querySelector('app-checkout-address').closest('mat-stepper');
+   const fields=[...view.querySelectorAll('input,textarea,select')].map(e=>e.value);
+   return !values.some(s=>view.textContent.includes(s)||fields.some(v=>v.includes(s)));
+ },privateValues));
+ check(owner.calls.lookups===priorLookups);
+ const denied=await apiCall(owner.page,'POST',lookupPath,{basketId:sent.basketId,lines:sent.lines});
+ check(denied.status===200 && denied.body.found===false && !denied.body.checkout && !denied.body.recovery &&
+   denied.cache.includes('no-store') && (await apiCall(owner.page,'GET',checkoutPath)).status===404);
+ await assertMinimized();
+ await signOut(owner.page);
+ await assertMinimized();
+ ok('ACCOUNT_SWITCH_HIDES_ORIGINAL_DRAFT_AND_DENIES_LOOKUP');
+
+ stage='ORIGINAL_CUSTOMER_REAUTHENTICATED';
+ await signIn(owner.page,owner.cy,first);
+ stage='ANGULAR_OPAQUE_RECOVERY';
+ await resume();
+ ok('SAME_ACCOUNT_REAUTHENTICATION_RESTORES_ORIGINAL_PAYMENT_AND_ADDRESSES');
  const grant=await apiCall(owner.page,'POST',checkoutPath+'/confirmation',{});
  check(grant.collect&&grant.attempt===purchase.attemptId&&grant.cache.includes('no-store'));
  check((await apiCall(owner.page,'GET',checkoutPath)).body.state==='Ready');
  ok('ORIGINAL_REGISTERED_ATTEMPT_AND_CONFIRMATION_PERMISSION');
  stage='REGISTERED_PAYMENT';
+ awaitingSigned=true;
  fs.writeFileSync(path.join(marker,'browser-confirmed.txt'),'done',{flag:'wx'});
  await waitFor(path.join(marker,'browser-verified.txt'));
+ await owner.page.locator('app-checkout-success').waitFor();
+ await owner.page.waitForFunction(key=>localStorage.getItem(key)===null,v2);
+ check(basketDeletes<=1 && owner.calls.starts===2 && owner.calls.confirmations===1);
+ awaitingSigned=false;
  const verified=await apiCall(owner.page,'GET',checkoutPath);
  check(verified.body?.state==='PaymentVerified'&&verified.body.attemptId===purchase.attemptId);
  const currentInvoice='orders/'+purchase.orderId+'/invoice';

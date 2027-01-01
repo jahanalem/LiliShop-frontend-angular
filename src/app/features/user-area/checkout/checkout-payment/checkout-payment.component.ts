@@ -91,6 +91,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   readonly elementError = signal('');
   private readonly invalidated = new Subject<void>();
   private identity?: Subscription;
+  private account?: AccountService;
   private deferred?: DeferredCard;
   private readyTimeout?: ReturnType<typeof setTimeout>;
   private generation = 0;
@@ -130,14 +131,12 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
 
   ngOnInit(): void {
     const shipping = this.shipping;
-    this.identity = identityChanged(this.injector.get(AccountService)).subscribe(() => {
+    this.account = this.injector.get(AccountService);
+    this.identity = identityChanged(this.account).subscribe(() => {
       this.dispose();
       forgetReturn();
-      this.checkout.set(null);
-      this.statusMessage.set('');
       this.availability.set('unavailable');
-      this.shipping.billing.set(null);
-      this.shipping.reloadPlan();
+      // The parent invalidates the plan and all form values in one transition.
       void this.router.navigate(['/orders'], { replaceUrl: true });
     });
     window.addEventListener('storage', this.onConsent);
@@ -218,7 +217,18 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     this.paymentFormRequest?.unsubscribe();
     this.retained?.unsubscribe();
     this.polling?.unsubscribe();
+    this.checkout.set(null);
+    this.statusMessage.set('');
+    this.reviewAttempt = undefined;
+    this.differentCheckoutId = undefined;
+    this.confirmationPending.set(false);
+    this.termsMismatch.set(false);
+    this.lookupFailed.set(false);
     this.destroyCardElements();
+  }
+
+  private ownerChanged(): boolean {
+    return this.destroyed || this.account?.isSessionCurrent?.() === false;
   }
 
   private readonly onLeave = () => this.failForm();
@@ -436,7 +446,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     const generation = this.generation;
     const selection = this.selectionRevision;
     const name = this.checkoutForm().payment.nameOnCard().value().trim();
-    if (!stripe || (!form && !card) || this.destroyed || !canUseStripe() || !name || this.isActivatedSubmitButton()) {
+    if (!stripe || (!form && !card) || this.ownerChanged() || !canUseStripe() || !name || this.isActivatedSubmitButton()) {
       return;
     }
 
@@ -450,7 +460,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         return;
       }
 
-      const stillCurrent = () => !this.destroyed && generation === this.generation &&
+      const stillCurrent = () => !this.ownerChanged() && generation === this.generation &&
         selection === this.selectionRevision && canUseStripe() &&
         !this.paymentFieldsDisabled() && !this.submissionBlocked() &&
         this.checkoutForm().payment.nameOnCard().value().trim() === name &&
@@ -470,7 +480,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         this.elementOrigin() ?? undefined, form?.terms.profile).pipe(timeout(60000), takeUntil(this.invalidated)));
 
       // Polling can observe a protected state before an earlier request returns.
-      if (this.destroyed || this.submissionBlocked()) return;
+      if (this.ownerChanged() || this.submissionBlocked()) return;
       this.differentCheckoutId = undefined;
       this.acceptStatus(prepared);
       const current = stillCurrent();
@@ -497,7 +507,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         prepared.paymentProfile ? this.checkoutService.confirmation(prepared.id, prepared, form.terms.presented) :
           this.checkoutService.confirmation(prepared.id, prepared);
       const confirmation = await lastValueFrom(permission.pipe(timeout(30000), takeUntil(this.invalidated)));
-      if (this.destroyed || this.submissionBlocked()) return;
+      if (this.ownerChanged() || this.submissionBlocked()) return;
       const view = confirmation.checkout;
       if (view.id !== prepared.id || view.attemptId !== prepared.attemptId ||
           !sameBilling(selected.billToAddress, view.billToAddress) ||
@@ -531,7 +541,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       }) : stripe.confirmCardPayment(confirmation.clientSecret, {
         payment_method: { card: card!, billing_details: { name } }
       }));
-      if (this.destroyed || generation !== this.generation || this.submissionBlocked()) return;
+      if (this.ownerChanged() || generation !== this.generation || this.submissionBlocked()) return;
       if (result.error) {
         this.notificationService.showError(this.paymentText(form?.terms.presented ? 'WalletClosed' : 'Failed'));
       } else {
@@ -541,7 +551,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       this.statusMessage.set(this.paymentText('Checking'));
       this.pollStatus(prepared.id);
     } catch (error: any) {
-      if (this.destroyed || generation !== this.generation || this.submissionBlocked()) return;
+      if (this.ownerChanged() || generation !== this.generation || this.submissionBlocked()) return;
       if (confirming && form?.terms.profile) {
         // A dismissed or interrupted sheet is never an instruction to cancel the checkout.
         this.confirmationPending.set(true);
@@ -613,6 +623,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     });
   }
   private acceptStatus(view: CheckoutView): boolean {
+    if (this.ownerChanged()) return false;
     const previous = this.checkout();
     if (previous?.id === view.id && (previous.state === 'PaymentVerified' ||
         (previous.state === 'ReviewRequired' && view.state !== 'PaymentVerified'))) return false;
@@ -644,7 +655,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
     return true;
   }
   async resumeSavedCheckout(): Promise<void> {
-    if (this.loading() || this.destroyed) return;
+    if (this.loading() || this.ownerChanged()) return;
     this.loading.set(true);
     try {
       const current = this.checkout();
@@ -655,9 +666,9 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       }
       // While paused or checking, recovery may read status but must never replay a start.
       const readOnly = this.paymentBlocked() || this.paymentFieldsDisabled() || !!this.elementOrigin();
-      const view = await lastValueFrom(readOnly
+      const view = await lastValueFrom((readOnly
         ? this.checkoutService.status(current.id)
-        : this.checkoutService.resumeSavedCheckout(current.id));
+        : this.checkoutService.resumeSavedCheckout(current.id)).pipe(takeUntil(this.invalidated)));
       if (view && !this.destroyed && this.acceptStatus(view)) {
         if (['Preparing', 'Ready', 'Verifying', 'CancelPending'].includes(view.state)) this.pollStatus(view.id);
       }
@@ -682,10 +693,11 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   }
 
   async cancelSavedCheckout(): Promise<void> {
-    if (this.loading() || !this.canCancel()) return;
+    if (this.loading() || this.ownerChanged() || !this.canCancel()) return;
     this.loading.set(true);
     try {
-      const view = await lastValueFrom(this.checkoutService.cancelSavedCheckout(this.checkout()?.id));
+      const view = await lastValueFrom(this.checkoutService.cancelSavedCheckout(this.checkout()?.id)
+        .pipe(takeUntil(this.invalidated)));
       if (view && !this.destroyed && this.acceptStatus(view)) {
         if (view.state === 'Cancelled') {
           this.checkout.set(null);
@@ -693,7 +705,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
         }
         if (view.state === 'Verifying' || view.state === 'CancelPending') this.pollStatus(view.id);
       }
-    } catch { this.statusMessage.set(this.cancellationText('CaseCheck')); }
+    } catch { if (!this.ownerChanged()) this.statusMessage.set(this.cancellationText('CaseCheck')); }
     finally { this.loading.set(false); }
   }
 

@@ -21,7 +21,7 @@ describe('C2a cancellation operations', {scrollBehavior:'center'}, () => {
       if (request.method !== 'GET') throw new Error('Unexpected API write');
       switch (path) {
         case 'account/currentuser':
-          return request.reply({body:{id:3, displayName:'Test', email:'staff@example.invalid', role}});
+          return request.reply({body:{id:3, token: 'synthetic-only', displayName:'Test', email:'staff@example.invalid', role}});
         case 'authorization/policies/':
         case 'authorization/policies':
           return request.reply({body:{RequireSuperAdminRole:['SuperAdmin'], RequireAtLeastAdminPanelViewerRole:['SuperAdmin']}});

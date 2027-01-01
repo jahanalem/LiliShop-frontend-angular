@@ -34,7 +34,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     ],
   };
   const ready: ShippingQuoteView = {
-    requestKey: 'server-issued', deliveryMethodId: 7,
+    requestKey: '51000000-0003-4111-8111-000000000001', deliveryMethodId: 7,
     lines: [
       { productId: 1, variantId: 11, quantity: 2, unitPriceMinor: 2450 },
       { productId: 2, variantId: 22, quantity: 1, unitPriceMinor: 3500 },
@@ -50,7 +50,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
   const setShippingPrice = vi.fn();
   const confirmCardPayment = vi.fn();
   const checkout = {
-    id: 'saved', shippingQuoteId: ready.id, state: 'Ready', orderId: 1, currency: 'eur',
+    id: '51000000-0003-4111-8111-000000000002', shippingQuoteId: ready.id, state: 'Ready', orderId: 1, currency: 'eur',
     subtotal: 84, shipping: 6.25, total: 90.25, expiresAt: '2026-10-23T06:20:00.000Z',
   };
   const handleError = vi.fn();
@@ -358,7 +358,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     await vi.advanceTimersByTimeAsync(0);
     const changed = structuredClone(saved);
     changed.financial.rates[1].rateBps = 1800;
-    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout: changed, clientSecret: 'synthetic-only' });
+    http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/confirmation')).flush({ checkout: changed, clientSecret: 'synthetic-only' });
     await submitted;
     expect(confirmCardPayment).not.toHaveBeenCalled();
   });
@@ -374,11 +374,12 @@ describe('Shipping quote on the checkout Delivery step', () => {
       id: ready.id, service: ready.service, ruleVersion: ready.ruleVersion, currency: 'eur', subtotal: 84, shipping: 6.25, total: 90.25,
     });
     expect(start.request.body.purchase.lines[0]).toEqual({ productId: 1, productVariantId: 11, quantity: 2 });
-    expect(localStorage.getItem('lilishop.checkout.v1:1')).toContain(ready.requestKey);
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ requestKey: ready.requestKey, checkoutId: null, quoted: true });
+    expect(localStorage.getItem(legacyKey)).toBeNull();
     start.flush(caseName === 'start' ? { ...checkout, shipping: 8.5, total: 92.5 } : checkout);
     await vi.advanceTimersByTimeAsync(0);
     if (caseName !== 'start') {
-      const confirmation = http.expectOne(r => r.url.endsWith('/saved/confirmation'));
+      const confirmation = http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/confirmation'));
       if (caseName === 'address') {
         fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, street: 'Musterstraße 14' } }));
         synchronize();
@@ -392,7 +393,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     if (caseName === 'match') {
       expect(confirmCardPayment).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);
-      http.expectOne(r => r.url.endsWith('/checkout/saved')).flush({ ...checkout, state: 'Verifying' });
+      http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id)).flush({ ...checkout, state: 'Verifying' });
       fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, street: 'Musterstraße 14' } }));
       stepper.selectedIndex = 1;
       synchronize();
@@ -401,7 +402,9 @@ describe('Shipping quote on the checkout Delivery step', () => {
       expect(confirmCardPayment).not.toHaveBeenCalled();
       expect(payment.isActivatedSubmitButton()).toBe(true);
     }
-    expect(localStorage.getItem('lilishop.checkout.v1:1')).not.toContain('synthetic-only');
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
+      requestKey: ready.requestKey, checkoutId: caseName === 'start' ? null : checkout.id, quoted: true
+    });
   });
 
   it('shows review from a payment poll on Delivery and never reuses or cancels that payment', async () => {
@@ -410,7 +413,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     await vi.advanceTimersByTimeAsync(0);
     http.expectOne(r => r.url.endsWith('/checkout/quoted')).flush(checkout);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout, clientSecret: 'synthetic-only' });
+    http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/confirmation')).flush({ checkout, clientSecret: 'synthetic-only' });
     await submission;
     await vi.advanceTimersByTimeAsync(1);
     getSaved().flush({ ...checkout, state: 'ReviewRequired' });
@@ -442,7 +445,8 @@ describe('Shipping quote on the checkout Delivery step', () => {
       { status: 410, statusText: 'Gone' });
     await submission;
     await vi.advanceTimersByTimeAsync(0);
-    expect(localStorage.getItem('lilishop.checkout.v1:1')).toBeNull();
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    expect(localStorage.getItem(legacyKey)).toBeNull();
     http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
     synchronize();
     request().flush({ ...ready, id: 'new-price' });
@@ -452,14 +456,35 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(confirmCardPayment).not.toHaveBeenCalled();
   });
 
-  const storageKey = 'lilishop.checkout.v1:1';
+  const storageKey = 'lilishop.checkout.v2:1';
+  const legacyKey = 'lilishop.checkout.v1:1';
+  const oldRequestKey = '51000000-0003-4111-8111-000000000003';
+  const legacyId = '51000000-0003-4111-8111-000000000004';
+  const newerId = '51000000-0003-4111-8111-000000000005';
   const reviewed = { ...checkout, state: 'ReviewRequired', orderId: 64, attemptId: 'earlier-attempt' };
-  const savedInput = { basketId: initialBasket.id, deliveryMethodId: ready.deliveryMethodId, shipToAddress: address,
-    shippingQuote: ready, lines: [{ productId: 1, productVariantId: 11, quantity: 2 }, { productId: 2, quantity: 1 }] };
-  const savedRecord = JSON.stringify({ requestKey: ready.requestKey, checkoutId: reviewed.id, fingerprint: JSON.stringify(savedInput) });
+  const savedRecord = JSON.stringify({ requestKey: ready.requestKey, checkoutId: reviewed.id, quoted: true });
   const distinct = { ...initialBasket, items: [{ ...initialBasket.items[1], productVariantId: 33 }] };
-  const getSaved = () => http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/saved'));
+  const getSaved = () => http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/' + checkout.id));
   const delivery = () => host.querySelector('app-checkout-shipping-quote')!;
+
+  function recover(view: object, quote: ShippingQuoteView | null = ready, destination: CheckoutAddress = address) {
+    const key = quote?.requestKey ?? oldRequestKey;
+    const lookup = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/checkout/by-request/' + key));
+    // Compare current input. The second product's previously implicit variant is resolved only on the server.
+    expect(lookup.request.body).toEqual({ basketId: initialBasket.id, lines: [
+      { productId: 2, productVariantId: undefined, quantity: 1 },
+      { productId: 1, productVariantId: 11, quantity: 2 }
+    ] });
+    lookup.flush({ found: true, checkout: view, recovery: {
+      shipToAddress: { ...destination, countryCode: 'DE' }, deliveryMethodId: quote?.deliveryMethodId ?? 1,
+      lines: [{ productId: 1, productVariantId: 11, quantity: 2 }, { productId: 2, productVariantId: 22, quantity: 1 }],
+      shippingQuote: quote, matchesBasket: true
+    } });
+    expect(localStorage.getItem(legacyKey)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
+      requestKey: key, checkoutId: quote ? checkout.id : legacyId, quoted: !!quote
+    });
+  }
 
   async function restoreReview() {
     openDelivery();
@@ -469,7 +494,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     synchronize();
     expect(pending.cancelled).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    getSaved().flush(reviewed);
+    recover(reviewed);
     synchronize();
   }
 
@@ -480,7 +505,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     const statusRequest = getSaved();
     http.expectOne(r => r.url.endsWith('/checkout/availability')).flush({ canStart: scenario !== 'paused' });
     http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: scenario !== 'disabled' });
-    if (scenario === 'tab') localStorage.setItem(storageKey, JSON.stringify({ ...JSON.parse(savedRecord), checkoutId: 'newer' }));
+    if (scenario === 'tab') localStorage.setItem(storageKey, JSON.stringify({ ...JSON.parse(savedRecord), checkoutId: newerId }));
     if (scenario === 'offline') statusRequest.error(new ProgressEvent('offline'));
     else statusRequest.flush(scenario === 'changed' ? { ...reviewed, state: 'Verifying' } : reviewed);
     await vi.advanceTimersByTimeAsync(0);
@@ -493,7 +518,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(delivery().textContent).toContain('#64');
     expect(delivery().textContent).toContain('€90.25');
     expect(delivery().textContent).not.toContain('€6.25');
-    expect(delivery().querySelector('a[href="/checkout/success?checkout=saved"]')).toBeTruthy();
+    expect(delivery().querySelector('a[href="/checkout/success?checkout=' + reviewed.id + '"]')).toBeTruthy();
     expect(delivery().querySelector('a[href="/orders/64"]')).toBeTruthy();
     fixture.componentInstance.checkoutModel.update(model => ({ ...model, address: { ...address, city: 'Elsewhere' } }));
     basket.next({ ...initialBasket, id: 'other', items: [{ ...initialBasket.items[1], quantity: 1 }, ...distinct.items] });
@@ -513,7 +538,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(checkAgain().textContent).toContain(text.StartNewOrder);
     await checkSeparate(scenario);
     expect(delivery().textContent).toContain(['paused', 'disabled'].includes(scenario) ? text.StartsPaused : text.StatusFailed);
-    expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe(scenario === 'tab' ? 'newer' : 'saved');
+    expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe(scenario === 'tab' ? newerId : reviewed.id);
     expect(review().disabled).toBe(true);
     expect(confirmCardPayment).not.toHaveBeenCalled();
     http.expectNone(r => r.method === 'POST');
@@ -524,7 +549,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     basket.next(distinct);
     synchronize();
     await checkSeparate('open');
-    const newQuote = { ...ready, id: 'next-quote', requestKey: 'next-key', lines: [{ ...ready.lines[0], variantId: 33 }],
+    const newQuote = { ...ready, id: 'next-quote', requestKey: '51000000-0003-4111-8111-000000000006', lines: [{ ...ready.lines[0], variantId: 33 }],
       subtotal: 49, shipping: 3, total: 52 };
     const quote = request();
     expect(quote.request.body.lines).toEqual([{ productId: 1, productVariantId: 33, quantity: 2 }]);
@@ -543,40 +568,40 @@ describe('Shipping quote on the checkout Delivery step', () => {
     const submission = payment.submitOrder();
     await vi.advanceTimersByTimeAsync(0);
     const start = http.expectOne(r => r.url.endsWith('/checkout/quoted'));
-    expect(start.request.body.purchase.requestKey).toBe('next-key');
+    expect(start.request.body.purchase.requestKey).toBe(newQuote.requestKey);
     expect(start.request.body.quote.total).toBe(52);
-    const next = { ...checkout, id: 'next', shippingQuoteId: newQuote.id, subtotal: 49, shipping: 3, total: 52 };
+    const next = { ...checkout, id: '51000000-0003-4111-8111-000000000007', shippingQuoteId: newQuote.id, subtotal: 49, shipping: 3, total: 52 };
     start.flush(next);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout/next/confirmation')).flush({ checkout: { ...next, state: 'Verifying' } });
+    http.expectOne(r => r.url.endsWith('/checkout/' + next.id + '/confirmation')).flush({ checkout: { ...next, state: 'Verifying' } });
     await submission;
-    expect(JSON.parse(localStorage.getItem(storageKey)!).checkoutId).toBe('next');
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({ requestKey: newQuote.requestKey, checkoutId: next.id, quoted: true });
     expect(confirmCardPayment).not.toHaveBeenCalled();
-    http.expectNone(r => r.url.includes('/saved/') || r.url.endsWith('/cancel'));
+    http.expectNone(r => r.url.includes('/' + checkout.id + '/') || r.url.endsWith('/cancel'));
   });
 
   it('resumes a matching legacy purchase at its saved price without consulting the current rollout', async () => {
     openDelivery();
     const pending = request();
     const original = { basketId: initialBasket.id, deliveryMethodId: 1, shipToAddress: address, lines: pending.request.body.lines };
-    localStorage.setItem('lilishop.checkout.v1:1', JSON.stringify({
-      requestKey: 'old-key', fingerprint: JSON.stringify(original), checkoutId: 'legacy',
+    localStorage.setItem(legacyKey, JSON.stringify({
+      requestKey: oldRequestKey, fingerprint: JSON.stringify(original), checkoutId: legacyId,
     }));
     fixture.componentInstance.shipping.reloadPlan();
     await vi.advanceTimersByTimeAsync(0);
-    const legacy = { ...checkout, shippingQuoteId: undefined, id: 'legacy', shipping: 8.5, total: 92.5 };
-    http.expectOne(r => r.url.endsWith('/checkout/legacy')).flush(legacy);
+    const legacy = { ...checkout, shippingQuoteId: undefined, id: legacyId, shipping: 8.5, total: 92.5 };
+    recover(legacy, null);
     synchronize();
     expect(status()).toContain('€8.50');
     expect(review().disabled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    http.expectOne(r => r.url.endsWith('/checkout/legacy')).flush(legacy);
+    http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/' + legacyId)).flush(legacy);
     const payment = openPayment();
     const submission = payment.submitOrder();
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout/legacy/resume')).flush(legacy);
+    http.expectOne(r => r.url.endsWith('/checkout/' + legacyId + '/resume')).flush(legacy);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout/legacy/confirmation')).flush({ checkout: legacy, clientSecret: 'synthetic-only' });
+    http.expectOne(r => r.url.endsWith('/checkout/' + legacyId + '/confirmation')).flush({ checkout: legacy, clientSecret: 'synthetic-only' });
     await submission;
     expect(confirmCardPayment).toHaveBeenCalledOnce();
     http.expectNone(r => r.url.endsWith('/checkout/shipping-mode') || r.url.endsWith('/checkout/quoted'));
@@ -589,16 +614,16 @@ describe('Shipping quote on the checkout Delivery step', () => {
       basketId: initialBasket.id, deliveryMethodId: 1, shipToAddress: { ...address, street: 'Other Straße 2' },
       lines: pending.request.body.lines,
     };
-    localStorage.setItem('lilishop.checkout.v1:1', JSON.stringify({
-      requestKey: 'existing', fingerprint: JSON.stringify(old), checkoutId: 'legacy',
+    localStorage.setItem(legacyKey, JSON.stringify({
+      requestKey: oldRequestKey, fingerprint: JSON.stringify(old), checkoutId: legacyId,
     }));
     fixture.componentInstance.shipping.reloadPlan();
     synchronize();
     expect(pending.cancelled).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
-    const legacy = { ...checkout, shippingQuoteId: undefined, id: 'legacy', shipping: 8.5, total: 92.5 };
-    const getSaved = () => http.expectOne(r => r.url.endsWith('/checkout/legacy'));
-    getSaved().flush(legacy);
+    const legacy = { ...checkout, shippingQuoteId: undefined, id: legacyId, shipping: 8.5, total: 92.5 };
+    const getSaved = () => http.expectOne(r => r.method === 'GET' && r.url.endsWith('/checkout/' + legacyId));
+    recover(legacy, null, old.shipToAddress);
     synchronize();
     expect(status()).toContain('€8.50');
     expect(review().disabled).toBe(true);
@@ -606,7 +631,7 @@ describe('Shipping quote on the checkout Delivery step', () => {
     getSaved().flush(legacy);
     checkAgain().click();
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout/legacy/cancel')).flush({ ...legacy, state: 'Cancelled' });
+    http.expectOne(r => r.url.endsWith('/checkout/' + legacyId + '/cancel')).flush({ ...legacy, state: 'Cancelled' });
     await vi.advanceTimersByTimeAsync(0);
     http.expectOne(r => r.url.endsWith('/checkout/shipping-mode')).flush({ requiresQuote: true });
     synchronize();
@@ -614,7 +639,8 @@ describe('Shipping quote on the checkout Delivery step', () => {
     synchronize();
     await vi.advanceTimersByTimeAsync(2500);
     expect(status()).toContain('€6.25');
-    expect(localStorage.getItem('lilishop.checkout.v1:1')).toBeNull();
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    expect(localStorage.getItem(legacyKey)).toBeNull();
     const payment = fixture.debugElement.query(By.directive(CheckoutPaymentComponent)).componentInstance;
     expect(payment.checkout()).toBeNull();
     expect(confirmCardPayment).not.toHaveBeenCalled();
@@ -632,20 +658,18 @@ describe('Shipping quote on the checkout Delivery step', () => {
     expect(payment.isActivatedSubmitButton()).toBe(true);
     await payment.resumeSavedCheckout();
     await vi.advanceTimersByTimeAsync(0);
-    const lookup = http.expectOne(r => r.url.endsWith('/checkout/quoted/resolve'));
-    expect(lookup.request.body).toEqual(start.request.body);
-    lookup.flush({ found: true, checkout });
+    recover(checkout);
     synchronize();
     await vi.advanceTimersByTimeAsync(1);
-    http.expectOne(r => r.url.endsWith('/checkout/saved')).flush(checkout);
+    http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id)).flush(checkout);
     expect(payment.checkout()?.id).toBe(checkout.id);
     expect(fixture.componentInstance.shipping.input()?.shippingQuote?.id).toBe(ready.id);
     expect(host.querySelector('app-order-totals')?.textContent).toContain('€90.25');
     const retry = payment.submitOrder();
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/checkout/saved/resume')).flush(checkout);
+    http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/resume')).flush(checkout);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(r => r.url.endsWith('/saved/confirmation')).flush({ checkout: { ...checkout, state: 'Verifying' } });
+    http.expectOne(r => r.url.endsWith('/checkout/' + checkout.id + '/confirmation')).flush({ checkout: { ...checkout, state: 'Verifying' } });
     await retry;
     expect(confirmCardPayment).not.toHaveBeenCalled();
     http.expectNone(quoteUrl);

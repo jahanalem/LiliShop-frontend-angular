@@ -1,10 +1,10 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { fromEvent } from 'rxjs';
+import { catchError, defer, EMPTY, filter, fromEvent, map, merge, Observable, of, ReplaySubject, tap, throwError, timeout } from 'rxjs';
 import { sameSession } from './token.service';
+import { sanitizeRegisteredCheckouts } from './checkout-recovery';
 import { Router } from '@angular/router';
-import { of, Observable, ReplaySubject, tap, map, catchError, throwError, finalize } from 'rxjs';
 import { IAddress } from 'src/app/shared/models/address';
 import { IUser } from 'src/app/shared/models/user';
 import { IAuthenticatorSetup, IEnableAuthenticatorResult } from 'src/app/shared/models/mfa';
@@ -28,24 +28,63 @@ export class AccountService {
 
   private readonly baseUrl = environment.apiUrl;
   private currentUserSource = new ReplaySubject<IUser | null>(1);
+  private activeToken: string | null = null;
+  private generation = 0;
   public currentUser$ = this.currentUserSource.asObservable();
   userQueryParams: UserQueryParams = new UserQueryParams();
   pagination = new PaginationWithData<IAdminAreaUser>();
 
   constructor() {
+    sanitizeRegisteredCheckouts();
     // A login, logout or clear in another tab changes the shared bearer token.
     // Immediately invalidate private views without revoking that tab's session.
     fromEvent<StorageEvent>(window,'storage').pipe(takeUntilDestroyed()).subscribe(event=>{
-      if (event.storageArea!==window.localStorage ||
-          event.key!==null && event.key!==LOCAL_STORAGE_KEYS.AUTH_TOKEN) return;
-      let previous:string|null = null;
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+      // Older open tabs may still write full v1 records after this tab started.
+      // Read the latest value from storage, never the event's stale payload.
+      if (event.key?.startsWith('lilishop.checkout.v1:')) {
+        if (event.newValue !== null) sanitizeRegisteredCheckouts();
+        return;
+      }
+      if (event.key !== null && event.key !== LOCAL_STORAGE_KEYS.AUTH_TOKEN) return;
+      sanitizeRegisteredCheckouts();
+      let previous: string | null = null;
       try { previous = JSON.parse(event.oldValue ?? 'null'); } catch { /* fail closed */ }
-      if (!sameSession(previous,this.storedToken())) this.currentUserSource.next(null);
+      if (!sameSession(previous, this.storedToken()) || (this.activeToken && !this.isSessionCurrent())) {
+        this.invalidateUser();
+      }
     });
+    // Frozen pages can miss a storage event. Never adopt another tab's credentials.
+    merge(fromEvent(window, 'pageshow'), fromEvent(window, 'focus'), fromEvent(document, 'visibilitychange'))
+      .pipe(takeUntilDestroyed()).subscribe(() => {
+        if (this.activeToken && !this.isSessionCurrent()) {
+          sanitizeRegisteredCheckouts();
+          this.invalidateUser();
+        }
+      });
   }
 
   private storedToken() {
-    return this.storageService.get<string>(LOCAL_STORAGE_KEYS.AUTH_TOKEN);
+    const token = this.storageService.get<string>(LOCAL_STORAGE_KEYS.AUTH_TOKEN);
+    return typeof token === 'string' && token ? token : null;
+  }
+
+  // A negative guard for callbacks that can run before the browser delivers a storage event.
+  isSessionCurrent(): boolean {
+    return sameSession(this.activeToken, this.storedToken());
+  }
+
+  private sameLifetime(token: string | null, generation: number): boolean {
+    const current = this.storedToken();
+    return this.generation === generation && (token === current || sameSession(token, current));
+  }
+
+  private invalidateUser() {
+    this.generation++;
+    this.activeToken = null;
+    this.pagination = new PaginationWithData<IAdminAreaUser>();
+    this.userQueryParams = new UserQueryParams();
+    this.currentUserSource.next(null);
   }
 
   setUserQueryParams(params: UserQueryParams): void {
@@ -78,17 +117,22 @@ export class AccountService {
     }
 
     // Set up the Authorization header with the token.
+    const generation = this.generation;
     const headers = new HttpHeaders().set('Authorization', `Bearer ${token}`);
 
     // Make the HTTP request to fetch the current user.
     return this.http.get<IUser>(`${this.baseUrl}account/currentuser`, { headers }).pipe(
       map((user: IUser) => {
-        if (!sameSession(token,this.storedToken())) return null;
-        if (user) this.updateCurrentUserState(user);
+        if (!this.sameLifetime(token, generation)) return null;
+        if (!this.isAuthenticatedUser(user)) {
+          this.logout();
+          return null;
+        }
+        this.updateCurrentUserState(user);
         return user;
       }),
       catchError(() => {
-        if (sameSession(token,this.storedToken())) this.logout();
+        if (this.sameLifetime(token, generation)) this.logout();
         return of(null);
       })
     );
@@ -100,14 +144,15 @@ export class AccountService {
 
   getCurrentUser() {
     const token = this.storedToken();
+    const generation = this.generation;
     return this.http.get<IUser>(`${this.baseUrl}account/currentuser`).pipe(
-      tap((user: IUser) => {
-        if (sameSession(token,this.storedToken())) this.currentUserSource.next(user);
-      })
+      filter(() => !!token && this.sameLifetime(token, generation) && this.isSessionCurrent()),
+      tap(user => this.currentUserSource.next(user))
     );
   }
 
   getUsers(): Observable<UserPagination | null> {
+    const generation = this.generation;
     const token = this.storageService.get<string>(LOCAL_STORAGE_KEYS.AUTH_TOKEN);
     if (!token) {
       return of(null);
@@ -132,6 +177,7 @@ export class AccountService {
     const headers = new HttpHeaders().set('Authorization', `Bearer ${token}`);
 
     return this.http.get<UserPagination>(`${this.baseUrl}account/users`, { headers, observe: 'response', params }).pipe(
+      filter(() => this.sameLifetime(token, generation)),
       map(response => response.body as UserPagination),
       tap(pagination => this.pagination = pagination),
       catchError((error: HttpErrorResponse) => {
@@ -155,7 +201,9 @@ export class AccountService {
  * @returns The server's login response.
  */
   login(values: any): Observable<IUser> {
+    const token = this.storedToken(), generation = this.generation;
     return this.http.post<IUser>(`${this.baseUrl}account/login`, values).pipe(
+      filter(() => this.sameLifetime(token, generation)),
       tap((user: IUser) => {
         // Only establish a session for a fully authenticated response. When the backend requires an
         // additional factor (admin MFA) it returns 200 with an EMPTY token plus a requiresTwoFactor* flag;
@@ -224,7 +272,9 @@ export class AccountService {
    *                                            contains the registered IUser object.
    */
   register(values: any): Observable<HttpResponse<IUser>> {
+    const token = this.storedToken(), generation = this.generation;
     return this.http.post<IUser>(`${this.baseUrl}account/register`, values, { observe: 'response' }).pipe(
+      filter(() => this.sameLifetime(token, generation)),
       tap(response => {
         const user = response.body;
         if (user) {
@@ -238,33 +288,44 @@ export class AccountService {
    * Logs out the current user.
    *
    * Deletes the user's authentication token from local storage, resets the
-   * current user state to null, and navigates to the home page.
+   * current user state to null, and navigates to the login page.
    */
   logout(): void {
-    const token = this.storedToken();
-    // Revoke the server-side session first (the request still needs the
-    // token), but always clear local credentials — even if the call fails,
-    // the token must not survive in this browser.
-    this.http.post(`${this.baseUrl}account/logout`, {}).pipe(
-      catchError(error => {
-        console.error('Server-side logout failed', error);
-        return of(null);
-      }),
-      finalize(() => {
-        if (token!==this.storedToken()) return;
-        this.resetCurrentUserState();
-        this.router.navigateByUrl('/account/login');
-      })
-    ).subscribe();
+    // Subscribe with the current bearer, then clear locally without waiting for
+    // the network. A late server response must never log out a later principal.
+    const current = !this.activeToken || this.isSessionCurrent();
+    try {
+      if (current) {
+        this.http.post(`${this.baseUrl}account/logout`, {}).subscribe({ error: () => {} });
+      }
+    } finally {
+      if (current) this.resetCurrentUserState();
+      else {
+        sanitizeRegisteredCheckouts();
+        this.invalidateUser();
+      }
+      void this.router.navigateByUrl('/account/login');
+    }
   }
 
-  logoutFromAllDevices(): Observable<any> {
-    return this.http.post(`${this.baseUrl}account/logout-from-all-devices`, {}).pipe(
-      catchError(error => {
-        console.error('Logout from all devices failed', error);
-        return throwError(() => error);
-      })
-    );
+  logoutFromAllDevices(): Observable<unknown> {
+    const token = this.storedToken(), generation = this.generation;
+    return new Observable(subscriber => {
+      if (!this.sameLifetime(token, generation) || !this.isSessionCurrent()) return subscriber.complete();
+      // The navbar reports the result of server revocation. Never let a late
+      // response clear a newer login, even if it is the very same account.
+      const request = this.http.post(`${this.baseUrl}account/logout-from-all-devices`, {}).pipe(
+        timeout(15000),
+        filter(() => this.sameLifetime(null, generation + 1)),
+        catchError(error => {
+          if (!this.sameLifetime(null, generation + 1)) return EMPTY;
+          void this.router.navigateByUrl('/account/login');
+          return throwError(() => error);
+        })
+      ).subscribe(subscriber);
+      this.resetCurrentUserState();
+      return request;
+    });
   }
 
   refreshToken(): Observable<string> {
@@ -297,8 +358,7 @@ export class AccountService {
    * @returns {Observable<IAddress>} An Observable of the user's address.
    */
   getUserAddress(): Observable<IAddress> {
-    const url = `${this.baseUrl}account/address`;
-    return this.http.get<IAddress>(url);
+    return this.checkoutAddress();
   }
 
   /**
@@ -310,8 +370,17 @@ export class AccountService {
    * @returns {Observable<IAddress>} An Observable of the updated address.
    */
   updateAddress(address: IAddress): Observable<IAddress> {
+    return this.checkoutAddress(address);
+  }
+
+  private checkoutAddress(address?: IAddress): Observable<IAddress> {
     const url = `${this.baseUrl}account/address`;
-    return this.http.put<IAddress>(url, address);
+    const generation = this.generation;
+    const current = () => generation === this.generation && this.isSessionCurrent();
+    return defer(() => {
+      if (!current()) return EMPTY;
+      return (address ? this.http.put<IAddress>(url, address) : this.http.get<IAddress>(url)).pipe(filter(current));
+    });
   }
 
   /**
@@ -320,7 +389,13 @@ export class AccountService {
    * @param {IUser} user - The authenticated user object.
    */
   public updateCurrentUserState(user: IUser): void {
-    this.storageService.set(LOCAL_STORAGE_KEYS.AUTH_TOKEN, user.token);
+    sanitizeRegisteredCheckouts();
+    if (!this.isAuthenticatedUser(user) || !this.storageService.set(LOCAL_STORAGE_KEYS.AUTH_TOKEN, user.token)) {
+      this.resetCurrentUserState();
+      return;
+    }
+    if (this.activeToken && !sameSession(this.activeToken, user.token)) this.invalidateUser();
+    this.activeToken = user.token;
     this.currentUserSource.next(user);
 
     // Fresh device, signed-in user with a stored language preference: apply it (an explicit
@@ -332,8 +407,9 @@ export class AccountService {
    * Resets the current user state to null.
    */
   private resetCurrentUserState(): void {
+    sanitizeRegisteredCheckouts();
     this.storageService.delete(LOCAL_STORAGE_KEYS.AUTH_TOKEN);
-    this.currentUserSource.next(null);
+    this.invalidateUser();
   }
 
   delete(userId: number): Observable<void> {
@@ -362,8 +438,10 @@ export class AccountService {
   }
 
   LoginWithGoogle(credentials: string): Observable<IUser> {
+    const token = this.storedToken(), generation = this.generation;
     const headers = new HttpHeaders({ 'Content-Type': 'application/json' });
     const body = { token: credentials };
-    return this.http.post<IUser>(this.baseUrl + "account/google-login", JSON.stringify(body), { headers: headers });
+    return this.http.post<IUser>(this.baseUrl + "account/google-login", JSON.stringify(body), { headers: headers })
+      .pipe(filter(() => this.sameLifetime(token, generation)));
   }
 }

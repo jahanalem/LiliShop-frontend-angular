@@ -27,7 +27,7 @@ describe('C3 warehouse', {scrollBehavior:'center'}, () => {
       if (req.method!=='GET') throw new Error('Unexpected method');
       switch (path) {
         case 'account/currentuser':
-          return req.reply({body:{id:3,displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
+          return req.reply({body:{id:3, token: 'synthetic-only',displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
         case 'authorization/policies/':
         case 'authorization/policies':
           return req.reply({body:{RequireSuperAdminRole:['SuperAdmin'], RequireAtLeastAdminPanelViewerRole:['SuperAdmin']}});

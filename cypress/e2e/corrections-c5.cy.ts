@@ -32,7 +32,7 @@ describe('C5 correction documents',{scrollBehavior:'center'},()=>{
           req.alias='protectedPdf';
           return req.reply({headers:{'content-type':'application/pdf'},body:'%PDF-synthetic'});
         case 'account/currentuser':
-          return req.reply({body:{id:3,displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
+          return req.reply({body:{id:3, token: 'synthetic-only',displayName:'Test',email:'test@example.invalid',role:owner?'Member':'SuperAdmin'}});
         case 'authorization/policies/':
         case 'authorization/policies':
           return req.reply({body:{RequireSuperAdminRole:['SuperAdmin'], RequireAtLeastAdminPanelViewerRole:['SuperAdmin']}});

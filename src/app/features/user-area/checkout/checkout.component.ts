@@ -61,7 +61,7 @@ export class CheckoutComponent {
   private readonly addressBook = inject(AddressBookService);
   private readonly destroy = inject(DestroyRef);
   private addressRequest?: import('rxjs').Subscription;
-  private principal: string | null = null;
+  private principal?: string | null;
   readonly savedAddresses = signal<SavedAddress[]>([]);
   readonly hasAddressBookEntries = signal(false);
   readonly addressBookText = TranslationKeys.AddressBook;
@@ -105,20 +105,29 @@ export class CheckoutComponent {
   constructor() {
     effect(() => this.shipping.address.set(this.checkoutModel().address));
     this.accountService.currentUser$.pipe(takeUntilDestroyed()).subscribe(user => {
-      const current = user?.token ? JSON.stringify([user.id, user.email]) : null;
+      const current = user?.token ? JSON.stringify([user.id ?? user.email, user.role]) : null;
       if (current === this.principal) return;
       this.addressRequest?.unsubscribe();
-      if (this.principal) {
+      const initial = this.principal === undefined;
+      this.principal = current;
+      if (!initial || !current) {
         this.savedAddresses.set([]);
         this.hasAddressBookEntries.set(false);
-        this.shipping.shippingSelection.set(null);
-        this.shipping.billingSelection.set(null);
-        this.setShipping(emptyAddress());
-        this.shipping.billing.set(null);
-        this.shipping.reloadPlan();
+        this.checkoutForm().reset({
+          address: { ...emptyAddress(), countryCode: '' }, payment: { nameOnCard: '' }
+        });
+        this.shipping.resetOwner(!!current);
       }
-      this.principal = current;
       if (current) this.loadUserAddress(true);
+    });
+    // The accepted snapshot outranks today's defaults, whichever read finishes
+    // first. Once the buyer has advanced, preserve the reviewed address and let
+    // the existing mismatch guard block payment for different accepted terms.
+    this.shipping.restoredStatus$.pipe(takeUntilDestroyed()).subscribe(view => {
+      const saved = this.shipping.saved();
+      if (!view || !saved || view.id !== saved.view.id || !this.principal || this.shipping.visited() ||
+          this.accountService.isSessionCurrent?.() === false || this.checkoutForm.address().dirty()) return;
+      this.setShipping(saved.input.shipToAddress);
     });
     this.basketService.basketTotal$.pipe(takeUntilDestroyed()).subscribe(totals => this.basketTotals.set(totals));
   }
@@ -136,14 +145,17 @@ export class CheckoutComponent {
       saved: this.addressBook.list().pipe(catchError(() => of(null))),
       legacy: this.accountService.getUserAddress().pipe(catchError(() => of(null))),
     }).pipe(takeUntilDestroyed(this.destroy)).subscribe(({ saved, legacy }) => {
-      if (principal !== this.principal) return;
+      if (!principal || principal !== this.principal || this.accountService.isSessionCurrent?.() === false) return;
       const addresses = Array.isArray(saved) ? saved.filter(row => validAddress(row.address)) : [];
       this.savedAddresses.set(addresses);
       this.hasAddressBookEntries.set(Array.isArray(saved) && saved.length > 0);
       if (!initial || this.shipping.saved()) return;
       if (this.checkoutModel().address === shippingBefore && !this.checkoutForm.address().dirty()) {
         const shippingDefault = addresses.find(row => row.isDefaultShipping);
-        if (shippingDefault) this.selectShipping(String(shippingDefault.id));
+        if (shippingDefault) {
+          this.shipping.shippingSelection.set(shippingDefault);
+          this.setShipping(shippingDefault.address);
+        }
         else if (legacy && typeof legacy.street === 'string') this.setShipping(legacy);
       }
       if (this.shipping.billing() === billingBefore && billingBefore == null) {
@@ -158,7 +170,10 @@ export class CheckoutComponent {
     if (this.shipping.saved()) return;
     const row = this.savedAddresses().find(address => String(address.id) === value) ?? null;
     this.shipping.shippingSelection.set(row);
-    if (row) this.setShipping(row.address);
+    if (row) {
+      this.setShipping(row.address);
+      this.checkoutForm.address().markAsDirty();
+    }
   }
 
   protected selectBilling(value: string) {

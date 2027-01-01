@@ -19,7 +19,7 @@ describe('C1 customer order evidence', () => {
       if (request.method !== 'GET') throw new Error('Unexpected API write');
       switch (path) {
         case 'account/currentuser':
-          return request.reply({ body: { id: 1, displayName: 'C1 Buyer', email: 'buyer@example.invalid', role: 'Member' } });
+          return request.reply({ body: { id: 1, token: 'synthetic-only', displayName: 'C1 Buyer', email: 'buyer@example.invalid', role: 'Member' } });
         case 'shop/currency':
           return request.reply({ body: { currency: 'eur' } });
         case 'localization/version':

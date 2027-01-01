@@ -389,6 +389,27 @@ describe('D1a deferred card entry', () => {
     expect(stripe.confirmPayment).not.toHaveBeenCalled();
   });
 
+  it('disposes private payment state and an outstanding manual status read when the owner changes', async () => {
+    const { api, component, identity, field, stripe } = setup();
+    component.checkout.set({ ...ready, state: 'Ready', orderId: 1, reviewReason: null,
+      billToAddress: { firstName: 'Synthetic', lastName: 'Fixture',
+      street: 'Marker', city: 'Test', state: 'Test', zipCode: '00000', countryCode: 'DE' } });
+    const delayed = new Subject<unknown>();
+    api.status.mockReturnValue(delayed);
+    const pending = component.resumeSavedCheckout();
+    expect(delayed.observed).toBe(true);
+    identity.next({ id: 2 });
+    expect(delayed.observed).toBe(false);
+    delayed.next(ready);
+    delayed.complete();
+    await pending;
+    expect(component.checkout()).toBeNull();
+    expect(component.statusMessage()).toBe('');
+    expect(field.destroy).toHaveBeenCalledOnce();
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+  });
+
   it('rejects lost permission and preserves manual status access without restarting', async () => {
     const { api, component, complete, stripe } = setup();
     complete();

@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { BehaviorSubject, catchError, combineLatest, concat, map, Observable, of, ReplaySubject, startWith, switchMap, tap, timer } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, concat, map, merge, Observable, of, ReplaySubject, startWith, Subject, switchMap, tap, timer } from 'rxjs';
 import { BasketService } from 'src/app/core/services/basket.service';
 import { CheckoutService } from 'src/app/core/services/checkout.service';
 import { validSummary } from 'src/app/shared/models/financial-summary';
@@ -62,7 +62,8 @@ export class CheckoutShipping {
   private readonly checkout = inject(CheckoutService);
   private readonly baskets = inject(BasketService);
   private readonly basket = toSignal(this.baskets.basket$, { equal: () => false });
-  private readonly reload = new BehaviorSubject<void>(undefined);
+  private readonly reload = new BehaviorSubject(true);
+  private readonly discardQuote = new Subject<null>();
   private readonly restored = new ReplaySubject<CheckoutView | null>(1);
   readonly restoredStatus$ = this.restored.asObservable();
   private readonly refresh = new BehaviorSubject<void>(undefined);
@@ -103,13 +104,17 @@ export class CheckoutShipping {
 
   constructor() {
     this.reload.pipe(
-      switchMap(() => this.checkout.deliveryPlan().pipe(
+      switchMap(active => active ? this.checkout.deliveryPlan().pipe(
         catchError(() => of({ kind: 'unavailable' } as const)),
         startWith({ kind: 'loading' } as const),
-      )),
+      ) : of({ kind: 'unavailable' } as const)),
       takeUntilDestroyed(),
     ).subscribe(plan => {
-      if (plan.kind === 'saved') this.billing.set(plan.input.billToAddress ?? null);
+      if (plan.kind === 'saved') {
+        this.shippingSelection.set(null);
+        this.billingSelection.set(null);
+        this.billing.set(plan.input.billToAddress ? { ...plan.input.billToAddress } : null);
+      }
       this.plan.set(plan);
       // Delivery and Payment share one owner-scoped lookup, including after cancellation.
       if (plan.kind === 'saved') this.restored.next(plan.view);
@@ -139,8 +144,11 @@ export class CheckoutShipping {
     return { input, revision: JSON.stringify([input, basket.items.map(item => item.price)]) };
   }, { equal: (a, b) => a?.revision === b?.revision });
 
-  private readonly result = toSignal(combineLatest([toObservable(this.request), this.refresh]).pipe(
-    switchMap(([request]) => request
+  private readonly result = toSignal(merge(
+    combineLatest([toObservable(this.request), this.refresh]).pipe(map(([request]) => request)),
+    this.discardQuote,
+  ).pipe(
+    switchMap(request => request
       ? this.checkout.getShippingQuote(request.input).pipe(
           switchMap(quote => this.showUntilExpiry(quote, request.input)),
           tap({ error: error => {
@@ -244,7 +252,26 @@ export class CheckoutShipping {
   reloadPlan(): void {
     this.separateFrom.set(null);
     this.selected.set(null);
-    this.reload.next();
+    this.reload.next(true);
+  }
+
+  // Cancel private reads synchronously, including any result cached for a late
+  // payment subscriber. Dropping this view never cancels the accepted purchase.
+  resetOwner(active: boolean): void {
+    this.discardQuote.next(null);
+    this.visited.set(false);
+    this.address.set(null);
+    this.billing.set(null);
+    this.shippingSelection.set(null);
+    this.billingSelection.set(null);
+    this.savedAddressChanged.set(false);
+    this.selected.set(null);
+    this.cancellableId.set(null);
+    this.reviewedId.set(null);
+    this.startsPaused.set(false);
+    this.separateFrom.set(null);
+    this.restored.next(null);
+    this.reload.next(active);
   }
 
   checkAgain(): void {

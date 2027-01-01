@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -9,7 +10,7 @@ import { BasketService } from './basket.service';
 describe('deployment payment configuration', () => {
   it('reads the public key from the same backend without starting or confirming a checkout', () => {
     TestBed.configureTestingModule({providers: [provideHttpClient(), provideHttpClientTesting(),
-      {provide: AccountService, useValue: {}}, {provide: BasketService, useValue: {}},
+      {provide: AccountService, useValue: {currentUser$: of(null)}}, {provide: BasketService, useValue: {}},
       {provide: Router, useValue: {navigate: vi.fn()}}]});
     const service=TestBed.inject(CheckoutService);
     const http=TestBed.inject(HttpTestingController);

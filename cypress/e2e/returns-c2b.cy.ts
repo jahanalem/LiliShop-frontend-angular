@@ -25,7 +25,7 @@ describe('C2b intake and operations', {scrollBehavior:'center'}, () => {
       if (request.method!=='GET') throw new Error('Unexpected method');
       switch (path) {
         case 'account/currentuser':
-          return request.reply({body:role ? {id:3,displayName:'Test',email:'test@example.invalid',role} : null});
+          return request.reply({body:role ? {id:3, token: 'synthetic-only',displayName:'Test',email:'test@example.invalid',role} : null});
         case 'authorization/policies/':
         case 'authorization/policies':
           return request.reply({body:{RequireSuperAdminRole:['SuperAdmin'], RequireAtLeastAdminPanelViewerRole:['SuperAdmin']}});
