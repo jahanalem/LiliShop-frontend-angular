@@ -1,3 +1,6 @@
+@if (testMode()) {
+  <p class="test-mode"><strong>{{ paymentText('TestMode') }}</strong></p>
+}
 @if (paymentFieldsDisabled() && checkout()?.state !== 'PaymentVerified') {
   <p role="status" aria-live="polite">
     @if (availability() === 'paused') {

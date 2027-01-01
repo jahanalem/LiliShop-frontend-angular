@@ -145,6 +145,10 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
                 }
                 expect(pilot).to.equal(true);
                 expect(options.allowedPaymentMethodTypes).to.deep.equal(payPal ? ['card', 'paypal'] : ['card']);
+                if (payPal) {
+                  expect(presentation.layout).to.equal('tabs');
+                  expect(presentation.paymentMethodOrder).to.deep.equal(['card', 'paypal']);
+                }
                 expect(options.amount).to.equal(3625);
                 expect(options.captureMethod).to.equal('automatic');
                 expect(options.locale).to.equal(lang === 'fa' ? 'en' : lang);
@@ -207,6 +211,7 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
       expect(field.text()).to.equal('Synthetic ' + ['cardNumber', 'cardExpiry', 'cardCvc'][index]);
     });
     else cy.contains(root, 'Synthetic card').should('be.visible');
+    cy.get(root + ' .test-mode').should('be.visible').and('contain.text', 'Stripe test mode');
     cy.get(root + ' input').first().type('Test Buyer');
     if (doubleSubmit) {
       cy.get(submit).should('be.enabled').then(button => {

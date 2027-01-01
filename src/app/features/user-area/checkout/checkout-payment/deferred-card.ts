@@ -51,6 +51,8 @@ export class DeferredCard {
     const apple = terms.presented === 'apple-v1' || terms.presented === 'both-v1';
     const google = terms.presented === 'google-v1' || terms.presented === 'both-v1';
     this.field = this.elements.create('payment', {
+      ...(terms.presented === 'paypal-v1'
+        ? { layout: 'tabs' as const, paymentMethodOrder: ['card', 'paypal'] } : {}),
       wallets: { applePay: apple ? 'auto' : 'never', googlePay: google ? 'auto' : 'never', link: 'never' },
       fields: { billingDetails: { name: 'never' } }
     });

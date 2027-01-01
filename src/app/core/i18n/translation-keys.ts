@@ -484,6 +484,7 @@ export const TranslationKeys = {
       Review: 'Checkout.Payment.Review',
       Saved: 'Checkout.Payment.Saved',
       Status: 'Checkout.Payment.Status',
+      TestMode: 'Checkout.Payment.TestMode',
       Total: 'Checkout.Payment.Total',
       Unavailable: 'Checkout.Payment.Unavailable',
       Uncertain: 'Checkout.Payment.Uncertain',

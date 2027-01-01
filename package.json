@@ -4,6 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "start:payments": "ng build --watch --configuration production --delete-output-path=false",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",

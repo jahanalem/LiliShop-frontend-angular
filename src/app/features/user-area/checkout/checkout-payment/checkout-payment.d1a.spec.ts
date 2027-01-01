@@ -32,7 +32,7 @@ describe('D1a deferred card entry', () => {
     sessionStorage.clear();
   });
 
-  function setup(paymentProfile?: PaymentProfile, savedProfile?: PaymentProfile) {
+  function setup(paymentProfile?: PaymentProfile, savedProfile?: PaymentProfile, serverOrigin = origin) {
     const identity = new BehaviorSubject({ id: 1 });
     const theme = signal('light');
     const events: Record<string, (event?: unknown) => void> = {};
@@ -46,7 +46,7 @@ describe('D1a deferred card entry', () => {
     const saved = savedProfile ? { ...ready, paymentProfile: savedProfile } : null;
     const api = {
       availability: () => of({ canStart: true }),
-      paymentConfiguration: () => of({ publishableKey: 'pk_test_local', cardElementOrigin: origin, paymentProfile }),
+      paymentConfiguration: () => of({ publishableKey: 'pk_test_local', cardElementOrigin: serverOrigin, paymentProfile }),
       prepareCheckout: vi.fn().mockReturnValue(of(purchase)),
       confirmation: vi.fn().mockReturnValue(of({ checkout: purchase, instruction: 'Collect', clientSecret: 'CANARY' })),
       status: vi.fn().mockReturnValue(of(saved ?? purchase)),
@@ -105,6 +105,28 @@ describe('D1a deferred card entry', () => {
     expect(component.checkout()?.state).toBe('Ready');
   });
 
+  it('D1d uses Clover for the exact HTTPS sandbox domain without starting a purchase', () => {
+    const domain = 'https://sandbox.example.test';
+    vi.stubGlobal('location', new URL(domain));
+    const { component, api, elements } = setup('paypal-v1', undefined, domain);
+    expect(component.testMode()).toBe(true);
+    expect(component.payPalOffered()).toBe(true);
+    expect(elements.create).toHaveBeenCalledWith('payment', expect.objectContaining({
+      layout: 'tabs', paymentMethodOrder: ['card', 'paypal']
+    }));
+    expect(api.prepareCheckout).not.toHaveBeenCalled();
+    expect(api.confirmation).not.toHaveBeenCalled();
+  });
+
+  it.each(['http://localhost:7443', 'https://localhost:8443', 'https://other.example.test'])(
+    'D1d rejects a mismatched presentation origin %s', url => {
+      vi.stubGlobal('location', new URL(url));
+      const { component, api } = setup('paypal-v1');
+      expect(component.paymentForm()).toBe('unavailable');
+      expect(window.requestPaymentScript).not.toHaveBeenCalled();
+      expect(api.prepareCheckout).not.toHaveBeenCalled();
+    });
+
   it.each(['paypal', 'card'])('D1c permits %s only on explicit submit and waits for verified status', async type => {
     const { component, events, stripe, api, router, elements } = setup('paypal-v1');
     expect(window.requestPaymentScript).toHaveBeenCalledExactlyOnceWith('clover');
@@ -112,6 +134,7 @@ describe('D1a deferred card entry', () => {
       amount: 3625, currency: 'eur', captureMethod: 'automatic', allowedPaymentMethodTypes: ['card', 'paypal']
     }));
     expect(elements.create).toHaveBeenCalledExactlyOnceWith('payment', {
+      layout: 'tabs', paymentMethodOrder: ['card', 'paypal'],
       wallets: { applePay: 'never', googlePay: 'never', link: 'never' }, fields: { billingDetails: { name: 'never' } }
     });
     expect(component.billingLabel()).toBe('Billing name');

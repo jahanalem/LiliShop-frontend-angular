@@ -200,10 +200,9 @@
 
       const COOKIE_CONSENT_KEY = 'cookie_consent';
       const STRIPE_CONSENT_KEY = 'stripe_consent';
-      // Only the isolated HTTPS host can receive a pilot origin. There, wait for
-      // checkout configuration even if consent was saved on a previous visit.
-      const pilotHost = location.protocol === 'https:' && location.hostname === 'localhost';
-      let runtime = pilotHost ? null : 'v3';
+      // A registered sandbox domain can also serve the Payment Element. On HTTPS
+      // wait for the API before committing this document to v3 or Clover.
+      let runtime = location.protocol === 'https:' ? null : 'v3';
       let activeScript;
 
       const cookieConsent = {

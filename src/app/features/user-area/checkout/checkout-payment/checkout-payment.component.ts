@@ -25,6 +25,7 @@ import { TranslationKeys } from 'src/app/core/i18n/translation-keys';
 
 // Preserve useful copy while a previous catalog version is still cached.
 const paymentFallback = {
+  "TestMode": "Stripe test mode — use test payment details only.",
   "BillingName": "Billing name",
   "PayPalHint": "If PayPal is available, you can approve the payment there or pay by card here. Check your saved status if approval is interrupted.",
   "PayPalInvalid": "Check your payment details and try again.",
@@ -81,6 +82,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   cardCvc?: StripeCardCvcElement;
   cardErrors: string | null = null;
   private readonly elementHost = viewChild.required<ElementRef<HTMLElement>>('paymentElement');
+  readonly testMode = signal(false);
   readonly elementOrigin = signal<string | null>(null);
   private readonly offeredProfile = signal<PaymentProfile | undefined>(undefined);
   readonly walletOffered = computed(() => !!this.currentTerms()?.presented);
@@ -299,6 +301,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
   private destroyCardElements(): void {
     this.resetDeferred();
     this.stripe = undefined;
+    this.testMode.set(false);
     this.elementOrigin.set(null);
     this.offeredProfile.set(undefined);
     this.cardNumberValid.set(false);
@@ -345,7 +348,8 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
           throw new Error('Payment form unavailable');
         if (typeof key !== 'string' || !/^pk_test_[A-Za-z0-9]+$/.test(key)) throw new Error('Payment form configuration unavailable');
         if (config.cardElementOrigin != null && (location.protocol !== 'https:' ||
-            config.cardElementOrigin !== location.origin || location.hostname !== 'localhost'))
+            config.cardElementOrigin !== location.origin ||
+            (location.hostname !== 'localhost' && config.paymentProfile !== 'paypal-v1')))
           throw new Error('Payment form unavailable');
         // Never reuse a previous runtime after a rollout change. A reload selects it afresh.
         if (!window.requestPaymentScript?.(config.cardElementOrigin ? 'clover' : 'v3'))
@@ -356,6 +360,7 @@ export class CheckoutPaymentComponent implements AfterViewInit, OnDestroy, OnIni
       timeout({ first: 30000 }),
       take(1),
       tap(config => {
+        this.testMode.set(true); // The configuration above requires a test publishable key.
         if (!config.cardElementOrigin) this.mountCardElements(config.publishableKey);
         else {
           this.stripe = getStripeInstance(config.publishableKey);
