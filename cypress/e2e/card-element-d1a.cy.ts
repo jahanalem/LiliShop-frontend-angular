@@ -353,6 +353,31 @@ describe('Isolated card, wallet and PayPal pilot', { scrollBehavior: 'center' },
     });
   }
 
+  // D5 characterization of the existing registered recovery format. This is
+  // evidence of shared-device exposure, not a requirement to keep that format.
+  it('D5 exposes the pending registered shipping snapshot in local storage after logout', () => {
+    const {calls}=install('pending');
+    cy.intercept('POST','**/api/account/logout',{statusCode:204}).as('logout');
+    pay();
+    cy.wrap(calls).its('permission').should('eq',1);
+    cy.get(submit).should('be.disabled');
+    cy.get('button.ls-header__user').click();
+    cy.contains('button[mat-menu-item] mat-icon',/^logout$/).click();
+    cy.wait('@logout',{log:false});
+    cy.location('pathname').should('eq','/account/login');
+    cy.window({log:false}).should(win=>{
+      expect(win.localStorage.getItem('token')===null,'session token removed').to.equal(true);
+      const saved=JSON.parse(win.localStorage.getItem('lilishop.checkout.v1:1') ?? 'null');
+      const input=JSON.parse(saved?.fingerprint ?? 'null');
+      const retained=input?.shipToAddress?.street===address.street &&
+        input?.shipToAddress?.lastName===address.lastName && input?.shipToAddress?.zipCode===address.zipCode;
+      expect(saved?.checkoutId===checkout,'original checkout retained').to.equal(true);
+      expect(retained,'shared-device shipping address still readable').to.equal(true);
+    });
+    cy.then(()=>expect(calls).to.include({start:1,permission:1,confirmed:0}));
+    clean();
+  });
+
   it('keeps the first redirect fixed and the landing read-only when the tab reference is missing', () => {
     const { calls } = install('lost');
     cy.request({ url: '/payments/return?ignored=D1A_CANARY', followRedirect: false, log: false }).then(response => {

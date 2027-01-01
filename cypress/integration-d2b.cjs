@@ -58,14 +58,17 @@ async function run(){
     '--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--no-proxy-server']});
 
  stage='SETUP';
- const {first,second,account}=await receive(true);
+ const {second,account,productId,productVariantId,epoch}=await receive(true);
  stage="SETUP_VALUES";
- check(first.reference && first.email && second.reference && second.email && account.email && account.password);
+ check(second.reference && second.email && account.email.endsWith('.test') && account.password);
+ check([productId,productVariantId,epoch].every(value=>Number.isSafeInteger(value)&&value>0));
+ let starts=0,confirms=0;
+ const eligibility='/api/products/'+productId+'/review-eligibility';
  const endpoint=(p)=>origin+p;
- async function client(){
+ async function client(checkout=false){
   const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false,viewport:{width:1280,height:940}});
   const page=await context.newPage();
-  page.setDefaultTimeout(10500);
+  page.setDefaultTimeout(checkout?30000:10500);
   await page.addInitScript(()=>{
     localStorage.setItem('ls-lang',JSON.stringify({code:'en',dir:'ltr',source:'user'}));
     localStorage.setItem('basket_id',JSON.stringify('synthetic-only'));
@@ -73,8 +76,10 @@ async function run(){
   await context.route('**/*',async r=>{
     const req=r.request(),url=new URL(req.url()),p=url.pathname;
     if(url.origin!==origin) {if(/stripe|paypal/i.test(url.host))forbidden=true;return r.abort();}
-    if(p.startsWith('/api/guest/orders/')){
+    if(p.startsWith('/api/guest/orders/') || checkout && p.startsWith('/api/guest/')){
       guestRequests++;
+      if(req.method()==='POST'&&p==='/api/guest/checkout')starts++;
+      if(p==='/api/guest/checkout/confirmation')confirms++;
       if(url.search)forbidden=true;
       return r.continue();
     }
@@ -82,7 +87,8 @@ async function run(){
     if(req.method()==='POST'&&['/api/account/login','/api/account/logout'].includes(p))return r.continue();
     if(req.method()!=='GET'){forbidden=true;return r.abort()}
     if(/^\/api\/(account\/(currentuser|address)|orders|invoices|authorization|checkout|withdrawals\/content)(\/|$)/i.test(p))return r.continue();
-    if(p==='/api/basket')return r.fulfill({json:{id:'synthetic-only',items:[{id:1,productVariantId:7,productName:'Synthetic fixture',quantity:1,price:1,pictureUrl:'/favicon.ico'}]}});
+    if(p===eligibility)return r.continue();
+    if(p==='/api/basket')return r.fulfill({json:{id:'synthetic-only',items:[{id:productId,productVariantId,productName:'Synthetic fixture',quantity:2,price:30,pictureUrl:'/favicon.ico'}]}});
     if(p==='/api/guest/session')return r.fulfill({json:{canStart:false}});
     if(p==='/api/shop/currency')return r.fulfill({json:{currency:'eur'}});
     if(p==='/api/localization/version')return r.fulfill({json:{version:1}});
@@ -146,10 +152,119 @@ async function run(){
   }
   return {context,page,response,get,cy,click,current,visit,credentials};
  }
+ async function purchase() {
+  const guestCookie='__Host-LiliShopGuest';
+  const guestApi=api+'guest/';
+  const buyer=await client(true);
+  const {page,context,cy}=buyer;
+  await page.clock.setFixedTime(new Date(epoch));
+  const form=page.locator('app-guest-checkout');
+  const current=async ()=>(await context.cookies(origin)).find(c=>c.name===guestCookie);
+  async function response(route,method,startAction) {
+    const [res]=await Promise.all([page.waitForResponse(r=>r.request().method()===method && r.url()===guestApi+route),
+      startAction()]);
+    lastStatus=res.status();
+    const headers=await res.request().allHeaders();
+    check(headers['x-guest-request']==='1'&&!headers.authorization&&!res.fromServiceWorker());
+    if(method!=='GET')check(headers.origin===origin);
+    if(route!=='session'||method==='DELETE')check(!!headers['x-guest-csrf']&&headers.cookie?.includes(guestCookie+'='));
+    check(lastStatus===200&&/no-store/i.test(res.headers()['cache-control']||''));
+    return res.json();
+  }
+  async function read(client,route,csrf){
+    return client.page.evaluate(async({route,csrf})=>{
+      const r=await fetch('/api/guest/'+route,{credentials:'include',cache:'no-store',redirect:'error',
+        headers:{'X-Guest-Request':'1',...(csrf?{'X-Guest-CSRF':csrf}:{})}});
+      return {status:r.status,body:await r.json().catch(()=>({}))};
+    },{route,csrf});
+  }
+  const advance=()=>form.locator('[matStepperNext]:visible').last().click();
+  stage='GUEST_START';
+  await buyer.visit('/basket');
+  await page.locator('button[routerlink="/guest-checkout"]:visible').first().click();
+  const before=await response('session','POST',()=>form.locator('button[mat-flat-button]').click());
+  await cy('copy').waitFor();
+  const old=await current();
+  check(old?.secure&&old.httpOnly&&old.sameSite==='Strict'&&old.path==='/'&&old.domain==='localhost');
+  check(before.csrf&&!before.verified&&!before.accepted&&!(await page.evaluate(()=>document.cookie)).includes(guestCookie));
+  check((await read(buyer,'basket')).status===403);
+  const cart=await response('basket','PUT',()=>buyer.click('copy'));
+  check(cart.version>0&&cart.lines.length===1&&cart.lines[0].productVariantId===productVariantId&&cart.lines[0].quantity===2);
+  ok('GUEST_COOKIE_CSRF_PROTECTED_BASKET');
+  stage='GUEST_CONTACT';
+  await advance();
+  await form.locator('input[type=email]').fill(account.email);
+  const pending=await response('contact','POST',()=>form.locator('fieldset button[mat-stroked-button]:visible').click());
+  check(pending.challenged&&pending.csrf!==before.csrf);
+  const proof=await receive();
+  await form.locator('input[type=password]').fill(proof);
+  const verified=await response('verify','POST',()=>form.locator('fieldset button[mat-flat-button]:visible').click());
+  const rotated=await current();
+  check(verified.verified&&verified.csrf!==pending.csrf&&verified.email===account.email&&rotated.value!==old.value);
+  check((await read(buyer,'basket',pending.csrf)).status===403);
+  const stranger=await client(true);
+  await stranger.context.addCookies([old]);
+  await stranger.visit('/basket');
+  check([401,403].includes((await read(stranger,'basket',pending.csrf)).status));
+  ok('GUEST_CONTACT_ROTATION_REJECTED_OLD_COOKIE');
+  stage='GUEST_QUOTE';
+  await advance();
+  await page.locator('app-purchase-address input[type=checkbox]').uncheck();
+  const address={firstName:'Test',lastName:'Guest',street:'Example 12',city:'Ort',state:'Sachsen',zipCode:'01234',countryCode:'DE'};
+  for(const [index,fields] of [address,{...address,street:'Separate 34'}].entries())
+    for(const [name,value] of Object.entries(fields))
+      await page.locator('app-purchase-address').nth(index).locator('[data-address='+name+']').fill(value);
+  const quote=await response('shipping-quotes','POST',()=>buyer.click('quote'));
+  stage='GUEST_QUOTE_TERMS';
+  check(quote.financialHash&&quote.totalMinor>0&&quote.currency==='eur'&&quote.totalMinor===quote.financial.grossMinor);
+  stage='GUEST_REVIEW';
+  await advance();
+  await page.locator('app-address-review').getByText(/Separate 34/).waitFor();
+  check(!(await cy('accept').isEnabled())&&starts===0&&confirms===0);
+  stage='GUEST_CONSENT_FOCUS';
+  await cy('consent').focus();
+  check(await cy('consent').evaluate(input=>input.labels?.length>0 && document.activeElement===input));
+  stage='GUEST_CONSENT_CHECK';
+  await page.keyboard.press('Space');
+  await page.locator('[data-cy=consent]:checked').waitFor();
+  await page.locator('[data-cy=accept]:enabled').waitFor();
+  stage='GUEST_CONSENT_TAB';
+  await page.keyboard.press('Tab');
+  check(await cy('accept').evaluate(el=>document.activeElement===el&&el.textContent.trim().length>0));
+  ok('BINDING_TOTAL_SEPARATE_BILLING_KEYBOARD_CONSENT');
+  stage='GUEST_CHECKOUT';
+  const [start,confirmation]=await Promise.all([response('checkout','POST',()=>page.keyboard.press('Enter')),
+    response('checkout/confirmation','POST',async()=>{})]);
+  check(starts===1&&confirms===1&&start.id===confirmation.id&&start.attemptId===confirmation.attemptId&&
+    start.totalMinor===quote.totalMinor&&start.shippingQuoteId===quote.id&&start.financialHash===quote.financialHash&&
+    start.billToAddress?.street==='Separate 34'&&start.recoveryReference);
+  const paid=page.getByText(entries['Checkout.Guest.Paid'],{exact:true});
+  await paid.waitFor({timeout:26000});
+  const purchase=(await read(buyer,'checkout',verified.csrf)).body.checkout;
+  check(purchase?.state==='PaymentVerified'&&purchase.id===start.id&&purchase.recoveryReference===start.recoveryReference);
+  check([401,403].includes((await read(stranger,'checkout',verified.csrf)).status));
+  ok('GUEST_ORIGINAL_ATTEMPT_PAID_CROSS_OWNER_DENIED');
+  stage='GUEST_RELOAD';
+  await page.reload({waitUntil:'domcontentloaded'});
+  await paid.waitFor();
+  check(starts===1&&confirms===1&&await form.locator('p bdi').first().textContent()===purchase.recoveryReference);
+  check(await page.evaluate(data=>{
+    const persisted=JSON.stringify([localStorage,sessionStorage,document.referrer,location.href]);
+    return data.every(part=>!persisted.includes(part))&&!document.getElementById('stripe-js');
+  },[proof,account.email,old.value,rotated.value,verified.csrf,purchase.recoveryReference,'Separate 34']));
+  await response('session','DELETE',()=>page.getByRole('button',{name:entries['Checkout.Guest.End'],exact:true}).click());
+  check(!(await current()));
+  await stranger.context.addCookies([rotated]);
+  check([401,403].includes((await read(stranger,'checkout',verified.csrf)).status));
+  await Promise.all([context.close(),stranger.context.close()]);
+  ok('GUEST_RELOAD_PRIVATE_STORAGE_AND_REVOCATION');
+  return {reference:purchase.recoveryReference,email:account.email,orderId:purchase.orderId};
+ }
+ const first=await purchase();
  const a=await client(),b=await client();
  const primary=await a.credentials(first,'PRIMARY'), secondary=await b.credentials(second,'OTHER');
  stage='ISOLATION';
- check(primary.detail.order.id!==secondary.detail.order.id);
+ check(primary.detail.order.id===first.orderId&&primary.detail.order.id!==secondary.detail.order.id);
  check((await b.get('detail',primary.read.csrf))===403);
  check(primary.detail.invoice?.id && primary.detail.invoicePdfReady);
  const invoice='invoice/'+primary.detail.invoice.id+'/pdf';
@@ -158,6 +273,20 @@ async function run(){
  stage='DOWNLOAD';
  await a.response(invoice,'GET',()=>a.click('invoice'));
  ok('PRIVATE_DOCUMENT_DOWNLOAD');
+ stage='CORRECTION';
+ const credit=secondary.detail.corrections[0];
+ check(credit?.pdfState==='Archived' && secondary.detail.refunds[0]?.state==='Approved' &&
+    secondary.detail.refunds[0].amountMinor===1);
+ const correction='correction/'+credit.id+'/pdf';
+ check([401,403,404].includes(await a.get(correction,primary.read.csrf)));
+ await b.response(correction,'GET',()=>b.page.locator('app-correction-card button').click());
+ ok('CROSS_OWNER_CORRECTION_DENIED_APPROVED_NOT_SETTLED');
+ stage='PARCEL';
+ check(primary.detail.workflow.lines[0]?.delivered===1&&primary.detail.order.shippingStatus==='PartiallyDispatched');
+ check(primary.detail.invoice.billingStreet==='Separate 34'&&primary.detail.order.shipToAddress.street==='Example 12');
+ await a.page.locator('.parcel-delivery').waitFor();
+ check(!JSON.stringify(primary.detail).includes('private-delivery-canary'));
+ ok('PARTIAL_DISPATCH_VERIFIED_DELIVERY_AND_FROZEN_BILLING');
  // Exercise a second read tab before sign-in. Account hydration refreshes
  // the shared token and independently clears existing guest views.
  stage='PEER_GUEST';
@@ -180,6 +309,37 @@ async function run(){
  const [receipt,updated]=await Promise.all([a.response('actions','POST',()=>a.click('verify')),a.response('detail','GET',async()=>{})]);
  check(receipt && updated.order.id===primary.read.orderId && updated.cases.cases.length>primary.detail.cases.cases.length);
  ok('ACTION_CODE_ACCEPTED');
+ stage='RETURN_REVIEW';
+ const line=updated.returns.balances.find(item=>item.available===1);
+ check(line && updated.workflow.lines.some(item=>item.line.orderItemId===line.orderItemId&&item.delivered===1));
+ const declaration=a.page.locator('app-guest-order-detail app-declaration');
+ const field=id=>declaration.locator('[data-cy="'+id+'"]');
+ await field('kind').selectOption('Withdrawal');
+ await field('name').fill('Test Guest');
+ await field('email').fill(first.email);
+ await field('full').uncheck();
+ await declaration.locator('input[type=number]:enabled').fill('1');
+ await field('statement').fill('Synthetic withdrawal of the delivered unit.');
+ await field('review').click();
+ stage='RETURN_ELEVATION';
+ const [elevated,authorization]=await Promise.all([
+   a.page.waitForRequest(r=>r.method()==='POST'&&r.url()===root+'elevation'),
+   a.response('elevation','POST',()=>field('confirm').click())
+ ]);
+ const request=elevated.postDataJSON();
+ const units=request.declaration?.items;
+ check(authorization.scope==='Read'&&request.orderId===primary.read.orderId&&request.purpose==='Return'&&
+   request.expectedOrderRevision===updated.cases.orderRevision&&units?.length===1&&units[0].quantity===1&&
+   units[0].shipmentId===line.shipmentId&&units[0].orderItemId===line.orderItemId);
+ stage='RETURN_PROOF';
+ await a.cy('access-proof').fill(await receive());
+ const [ack,returned]=await Promise.all([
+   a.response('actions','POST',()=>a.click('verify')),a.response('detail','GET',async()=>{})
+ ]);
+ check(ack?.reference&&returned.order.id===primary.read.orderId&&
+   returned.returns.cases.length===updated.returns.cases.length+1&&
+   returned.returns.cases.some(item=>item.reference===ack.reference&&item.kind==='Withdrawal'));
+ ok('DELIVERED_UNIT_WITHDRAWAL_WITH_SEPARATE_PROOF');
  stage='LOGIN';
  await a.visit('/account/login?returnUrl=/guest-order');
  await a.cy('email').locator('input').fill(account.email);
@@ -191,6 +351,15 @@ async function run(){
  const [combined,again]=await Promise.all([a.response('session','GET',()=>a.click('guest-mode')),a.response('detail','GET',async()=>{})]);
  check(again.order.id===primary.read.orderId&&combined.canLink);
  check(await a.get('detail',combined.csrf,true)===403);
+ async function mayReview(){
+   return a.page.evaluate(async route=>{
+     const r=await fetch(route,{cache:'no-store',redirect:'error',
+       headers:{Authorization:'Bearer '+JSON.parse(localStorage.getItem('token') || 'null')}});
+     if(!r.ok||!r.headers.get('cache-control')?.includes('no-store'))return null;
+     return (await r.json()).canWrite;
+   },eligibility);
+ }
+ check(await mayReview()===false);
  ok('AUTHENTICATED_AND_GUEST_EXPLICIT_MODES');
  stage='LINK_MODE';
  const selected=await a.response('session','GET',()=>a.click('link'),true);
@@ -206,6 +375,9 @@ async function run(){
  check(linked.linked&&!(await a.current()));
  check(!(await a.page.locator('app-guest-order-detail').count()));
  ok('LINK_REAUTH_PROOF_REVOCATION');
+ stage='ELIGIBILITY';
+ check(await mayReview()===true);
+ ok('DELIVERED_PRODUCT_REVIEW_ONLY_AFTER_LINK');
  stage='REPLAY';
  const c=await client();
  await c.context.addCookies([preLink]);

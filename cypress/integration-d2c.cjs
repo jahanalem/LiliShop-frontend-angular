@@ -85,7 +85,8 @@ async function run(){
        return route.continue();
      }
      if (!pathname.startsWith('/api/')) return route.continue();
-     if (request.method() === 'POST' && ['/api/account/login','/api/account/logout','/api/checkout/shipping-quotes'].includes(pathname))
+     if (request.method() === 'POST' && (['/api/account/login','/api/account/logout','/api/checkout/shipping-quotes',
+         '/api/checkout/quoted'].includes(pathname) || /^\/api\/checkout\/[a-f0-9-]{36}\/confirmation$/i.test(pathname)))
        return route.continue();
      if (request.method() !== 'GET') { forbidden=true; return route.abort(); }
      if (/^\/api\/(account\/currentuser|orders|invoices|authorization|checkout)(\/|$)/i.test(pathname)) return route.continue();
@@ -121,7 +122,7 @@ async function run(){
    return page.evaluate(async ({method,relative,body}) => {
      const token = JSON.parse(localStorage.getItem('token') || 'null');
      const res = await fetch('/api/'+relative, {
-       method,
+       method, cache:'no-store', redirect:'error', referrerPolicy:'no-referrer',
        headers: { Authorization:'Bearer '+token, 'Content-Type':'application/json' },
        body: body === undefined ? undefined : JSON.stringify(body),
      });
@@ -130,7 +131,12 @@ async function run(){
        const digest = await crypto.subtle.digest('SHA-256', await res.arrayBuffer());
        return { status:res.status, digest:Array.from(new Uint8Array(digest)).join('-') };
      }
-     return {status:res.status, body:res.status===204?null:await res.json(), cache:res.headers.get('cache-control')};
+     const value=res.status===204?null:await res.json();
+     if (relative.endsWith('/confirmation')) {
+       return {status:res.status,collect:value?.instruction==='Collect'&&!!value?.clientSecret,
+         attempt:value?.checkout?.attemptId,cache:res.headers.get('cache-control')};
+     }
+     return {status:res.status, body:value, cache:res.headers.get('cache-control')};
    },{method,relative,body});
  }
 
@@ -205,6 +211,53 @@ async function run(){
    sent.billToAddress.street === billing.address.street);
  ok('ACTUAL_CHECKOUT_QUOTE_BINDS_BOTH_SELECTIONS');
 
+ // Browser fetches under the authenticated account exercise the real API
+ // after the Angular address step. No hosted card form or provider SDK runs.
+ stage='REGISTERED_ACCEPTANCE';
+ function reviewed(input,quote) {
+   const {shipToAddress,billToAddress,basketId,lines}=input;
+   const {requestKey,deliveryMethodId,id,service,ruleVersion,currency,subtotal,shipping,total,financialHash}=quote;
+   return {purchase:{shipToAddress,billToAddress,basketId,lines,requestKey,deliveryMethodId},
+     quote:{id,service,ruleVersion,currency,subtotal,shipping,total,financialHash}};
+ }
+ const quote=await offer.json();
+ check(quote.requestKey && quote.deliveryMethodId && quote.totalMinor===quote.financial?.grossMinor);
+ const originalRequest=reviewed(sent,quote);
+ const pending={...sent,basketId:sent.basketId+'-stale'};
+ const extra=await apiCall(owner.page,'POST','checkout/shipping-quotes',pending);
+ check(extra.status===200&&extra.body.requestKey!==quote.requestKey);
+ const accepted=await apiCall(owner.page,'POST','checkout/quoted',originalRequest);
+ lastStatus=accepted.status;
+ const purchase=accepted.body;
+ check(accepted.status===200 && purchase.state==='Ready' && purchase.totalMinor===quote.totalMinor &&
+   purchase.financialHash===quote.financialHash && purchase.shippingQuoteId===quote.id &&
+   purchase.billToAddress.street===billing.address.street);
+ const replay=await apiCall(owner.page,'POST','checkout/quoted',originalRequest);
+ check(replay.body?.id===purchase.id&&replay.body.attemptId===purchase.attemptId);
+ const checkoutPath='checkout/'+purchase.id;
+ check((await apiCall(outsider.page,'GET',checkoutPath)).status===404);
+ const grant=await apiCall(owner.page,'POST',checkoutPath+'/confirmation',{});
+ check(grant.collect&&grant.attempt===purchase.attemptId&&grant.cache.includes('no-store'));
+ check((await apiCall(owner.page,'GET',checkoutPath)).body.state==='Ready');
+ ok('ORIGINAL_REGISTERED_ATTEMPT_AND_CONFIRMATION_PERMISSION');
+ stage='REGISTERED_PAYMENT';
+ fs.writeFileSync(path.join(marker,'browser-confirmed.txt'),'done',{flag:'wx'});
+ await waitFor(path.join(marker,'browser-verified.txt'));
+ const verified=await apiCall(owner.page,'GET',checkoutPath);
+ check(verified.body?.state==='PaymentVerified'&&verified.body.attemptId===purchase.attemptId);
+ const currentInvoice='orders/'+purchase.orderId+'/invoice';
+ const current=await apiCall(owner.page,'GET',currentInvoice);
+ check(current.body?.billingStreet===billing.address.street&&current.body?.orderId===purchase.orderId);
+ const currentPdf=await apiCall(owner.page,'GET',currentInvoice+'/pdf');
+ check(currentPdf.digest&&currentPdf.digest!==before.digest);
+ check((await apiCall(outsider.page,'GET',currentInvoice+'/pdf')).status===204);
+ const [history]=await Promise.all([owner.page.waitForResponse(r=>new URL(r.url()).pathname.replace(/\/$/,'')==='/api/orders'),
+   owner.page.goto(origin+'/orders',{waitUntil:'domcontentloaded'})]);
+ const rows=await history.json();
+ check((Array.isArray(rows)?rows:rows.data).some(item=>item.id===purchase.orderId));
+ await owner.page.locator('app-orders mat-row').first().waitFor();
+ ok('SIGNED_PAYMENT_FULFILLMENT_HISTORY_AND_PRIVATE_INVOICE');
+
  stage='EDIT_DELETE_DOCUMENT';
  await owner.page.goto(origin+'/account/addresses');
  await homeCard.waitFor();
@@ -215,6 +268,15 @@ async function run(){
  await billCard.waitFor({state:'detached'});
  const after=await apiCall(owner.page,'GET',invoicePath);
  check(after.digest===before.digest && !forbidden && errors===0);
+ const stale=await apiCall(owner.page,'POST','checkout/quoted',reviewed(pending,extra.body));
+ check(stale.status===409);
+ const frozen=await apiCall(owner.page,'GET',currentInvoice+'/pdf');
+ check(currentPdf.digest===frozen.digest);
+ const acceptedAgain=await apiCall(owner.page,'POST','checkout/quoted',originalRequest);
+ check(acceptedAgain.body?.id===purchase.id&&acceptedAgain.body.attemptId===purchase.attemptId&&
+   acceptedAgain.body.state==='PaymentVerified'&&acceptedAgain.body.billToAddress.street===billing.address.street);
+ check(!forbidden&&errors===0);
+ ok('REJECT_STALE_ADDRESS_KEEP_ACCEPTED_QUOTE_AND_ARCHIVE');
  ok('EDIT_DELETE_KEEP_HISTORICAL_PDF');
  await browser.close();
  browser=null;

@@ -25,6 +25,7 @@ describe('D4 product relationships', {scrollBehavior:'center'}, () => {
         cy.visit(path,{onBeforeLoad(win) {
           win.localStorage.setItem('token',JSON.stringify(data.token));
           win.localStorage.setItem('ls-lang',JSON.stringify({code,dir:code==='en'?'ltr':'rtl',source:'user'}));
+          win.localStorage.setItem('ls-theme',JSON.stringify('light'));
         }});
         cy.get('#cookie-consent button.secondary').click();
       };
@@ -43,16 +44,37 @@ describe('D4 product relationships', {scrollBehavior:'center'}, () => {
       cy.contains(panel+' button','Save relationships').click();
       cy.wait('@saveLinks').its('response.statusCode').should('eq',200);
       cy.get(panel).should('contain.text','Relationships saved');
+      cy.get(panel+' [role=status]').should('have.focus');
       cy.viewport(390,844);
       for (const [code,title] of [['fa','محصولات مشابه'],['ar','منتجات مشابهة']]) {
         visit('/shop/'+id,code);
         cy.get('html').should('have.attr','dir','rtl');
         cy.get(shelves+' section').should('have.length',2);
+        cy.get(shelves+' section').each(section=>{
+          const heading = section[0].querySelector('h2');
+          expect(heading?.id).to.equal(section[0].getAttribute('aria-labelledby'));
+          expect(heading?.textContent?.trim()).not.to.equal('');
+        });
         cy.get(shelves+' h2').first().should('have.text',title);
         cy.get(shelves+' a').first().should('contain.text','D4-'+id+'-1').and('have.attr','href','/shop/'+second);
         cy.get(shelves+' a').last().should('have.attr','href','/shop/'+third);
         cy.get(shelves+' strong').first().invoke('text').should('match',/31|۳۱|٣١/);
         cy.get(shelves+' ul').first().then(el=>expect(el[0].scrollWidth).to.be.at.most(el[0].clientWidth+1));
+        cy.get('html').should('have.css','color-scheme','light');
+        const theme = 'button.ls-header__action';
+        cy.get(theme).should('be.visible').and('have.attr','aria-label').and('not.be.empty');
+        cy.get(theme).scrollIntoView().focus().should('have.focus');
+        cy.press(Cypress.Keyboard.Keys.SPACE);
+        cy.get('html').should('have.attr','data-theme','dark');
+        cy.get('html').should('have.css','color-scheme','dark');
+        cy.get(shelves+' a').first().focus().should('have.focus');
+        cy.press(Cypress.Keyboard.Keys.TAB);
+        cy.get(shelves+' a').last().should('have.focus').and('have.css','outline-style','solid');
+        cy.get(shelves+' ul').each(list=>expect(list[0].scrollWidth).to.be.at.most(list[0].clientWidth+1));
+        cy.get(theme).scrollIntoView().focus().should('have.focus');
+        cy.press(Cypress.Keyboard.Keys.SPACE);
+        cy.get('html').should('have.attr','data-theme','light');
+        cy.get('html').should('have.css','color-scheme','light');
       }
       cy.get(shelves+' a').first().focus().should('have.focus');
       cy.press(Cypress.Keyboard.Keys.ENTER);
