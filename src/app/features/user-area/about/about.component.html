@@ -110,6 +110,11 @@
             <mat-icon>receipt_long</mat-icon>
             <span>Returns, Refunds &amp; VAT</span>
           </a>
+          <a class="lili-btn lili-btn--ghost" [href]="shoppingGuide" target="_blank" rel="noopener noreferrer"
+            [attr.lang]="language.currentCode()" [attr.dir]="language.currentDirection()" hreflang="en">
+            <mat-icon>shopping_bag</mat-icon>
+            <span>{{ shoppingLabel('Title') }}</span>
+          </a>
         </div>
       </div>
 
@@ -157,10 +162,41 @@
         </li>
       </ul>
 
+      <section class="shopping" aria-labelledby="shopping-title"
+        [attr.lang]="language.currentCode()" [attr.dir]="language.currentDirection()">
+        <div class="shopping__heading">
+          <div>
+            <strong>{{ shoppingLabel('Package') }}</strong><span class="about-badge">{{ shoppingLabel('New') }}</span>
+            <h3 id="shopping-title">{{ shoppingLabel('Title') }}</h3>
+          </div>
+          <a class="lili-btn lili-btn--ghost" [href]="shoppingGuide" target="_blank" rel="noopener noreferrer" hreflang="en">
+            <mat-icon>menu_book</mat-icon>
+            <span>{{ shoppingLabel('Guide') }}</span>
+          </a>
+        </div>
+
+        <p class="lili-features__context">{{ shoppingLabel('Status') }}</p>
+
+        <div class="lili-features" role="list">
+          @for (feature of shopping; track feature.section) {
+            <article class="lili-feature" role="listitem">
+              <span class="lili-feature__icon" aria-hidden="true"><mat-icon>{{ feature.icon }}</mat-icon></span>
+              <h4 class="lili-feature__title">
+                <a class="lili-feature__link" [href]="shoppingGuide + '#' + feature.section" hreflang="en"
+                  target="_blank" rel="noopener noreferrer">
+                  {{ shoppingLabel(feature.title) }} <span aria-hidden="true">↗</span>
+                </a>
+              </h4>
+              <p class="lili-feature__text">{{ shoppingLabel(feature.text) }}</p>
+            </article>
+          }
+        </div>
+      </section>
+
       <section class="after-sales" aria-labelledby="after-sales-title">
         <div class="after-sales__heading">
           <div>
-            <strong>Package C</strong><span class="about-badge">New</span>
+            <strong>Package C</strong>
             <h3 id="after-sales-title">After-sales workflows</h3>
           </div>
           <button type="button" class="lili-btn lili-btn--ghost" aria-controls="after-sales-panel"

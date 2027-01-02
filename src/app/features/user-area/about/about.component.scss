@@ -363,6 +363,7 @@
 }
 
 // ------------------------------------------------------------- Package C ----
+.shopping,
 .after-sales {
   margin-block: var(--ls-space-8);
 
@@ -393,6 +394,16 @@
   .lili-feature:nth-child(3n) .lili-feature__icon {
     background: var(--ls-success-soft);
     color: var(--ls-success);
+  }
+}
+
+.shopping {
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  .lili-feature__link {
+    font: inherit;
+    text-underline-offset: .2em;
   }
 }
 
