@@ -77,7 +77,7 @@ export class ProductsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.searchService.handleSearch(() => this.productService.getProducts())
+    this.searchService.handleSearch(() => this.productService.getManagementProducts(this.shopParams()))
       .pipe(takeUntil(this.destroy$))
       .subscribe(response => this.updateProducts(response));
   }
@@ -118,8 +118,7 @@ export class ProductsComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   getProducts(isActive?: boolean): void {
-    this.productService.shopParams = this.shopParams();
-    this.productService.getProducts(isActive)
+    this.productService.getManagementProducts(this.shopParams(), isActive)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (response) => {

@@ -15,7 +15,7 @@
         @if (isMobileScreen()) {
           <div class="filters-panel__header">
             <h3>{{ TranslationKeys.Shop.FiltersAndSort | translate }}</h3>
-            <button mat-icon-button (click)="toggleFilters()" aria-label="Close filters">
+            <button mat-icon-button type="button" (click)="toggleFilters()" [attr.aria-label]="TranslationKeys.Common.Close | translate">
               <mat-icon>close</mat-icon>
             </button>
           </div>
@@ -33,11 +33,12 @@
               <mat-form-field appearance="outline" class="full-width search-field">
                 <mat-label>{{ TranslationKeys.Shop.SearchProducts | translate }}</mat-label>
                 <input matInput
-                  [placeholder]="TranslationKeys.Shop.SearchPlaceholder | translate"
+                  [placeholder]="TranslationKeys.Shop.NameOrSku | translate"
                   [value]="shopParams().search ?? ''"
                   #search (keyup.enter)="onSearch()" />
-                  @if (search.value) {
-                    <button mat-icon-button matSuffix (click)="onSearch()" aria-label="Search">
+                  @if (search.value || shopParams().search) {
+                    <button type="button" mat-icon-button matSuffix (click)="onSearch()"
+                      [attr.aria-label]="TranslationKeys.Shop.SearchProducts | translate">
                       <mat-icon>search</mat-icon>
                     </button>
                   }
@@ -120,16 +121,25 @@
           </div>
         </aside>
 
-        <section class="products-area">
-          <div class="products-header">
-            <app-paging-header
-              [pageNumber]="shopParams().pageNumber!"
-              [pageSize]="shopParams().pageSize!"
-              [totalCount]="totalCount()">
-            </app-paging-header>
-          </div>
+        <section class="products-area" [attr.aria-busy]="isLoading()">
+          @if (!isLoading() && !loadError()) {
+            <div class="products-header">
+              <app-paging-header
+                [pageNumber]="shopParams().pageNumber!"
+                [pageSize]="shopParams().pageSize!"
+                [totalCount]="totalCount()">
+              </app-paging-header>
+            </div>
+          }
 
-          @if (!isLoading() && products() && products().length > 0) {
+          @if (loadError(); as message) {
+            <div class="no-products-message" role="alert">
+              <p>{{ message | translate }}</p>
+              @if (message === TranslationKeys.Shop.LoadFailed) {
+                <button mat-stroked-button type="button" (click)="getProducts()">{{ TranslationKeys.Shop.RetrySearch | translate }}</button>
+              }
+            </div>
+          } @else if (!isLoading() && products().length > 0) {
 
             @defer (on viewport) {
               <div class="product-grid">
@@ -153,12 +163,8 @@
               <p>{{ TranslationKeys.Shop.LoadFailed | translate }}</p>
             }
 
-            @if (!isLoading() && (!products() || products().length === 0)) {
-              <div class="no-products-message">...</div>
-            }
-          }
-          @else if (!isLoading() && (!products() || products().length === 0)) {
-            <div class="no-products-message">
+          } @else if (!isLoading()) {
+            <div class="no-products-message" role="status">
               <mat-icon class="no-products-icon">search_off</mat-icon>
               <p>{{ TranslationKeys.Shop.NoProductsFound | translate }}</p>
               <p>{{ TranslationKeys.Shop.TryAdjustingFilters | translate }}</p>
@@ -166,8 +172,8 @@
             </div>
           }
 
-          @if (totalCount() > 0 && totalCount() > shopParams().pageSize!) {
-            <nav aria-label="Product page navigation" class="pagination-controls">
+          @if (!isLoading() && totalCount() > shopParams().pageSize) {
+            <nav [attr.aria-label]="TranslationKeys.Nav.Shop | translate" class="pagination-controls">
               <app-pager
                 [pageSize]="shopParams().pageSize!"
                 [totalCount]="totalCount()"

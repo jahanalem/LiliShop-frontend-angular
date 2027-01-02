@@ -9,8 +9,10 @@ import { MatCardModule } from '@angular/material/card';
 import { FormsModule } from '@angular/forms';
 
 import { RouterModule } from '@angular/router';
-import { ChangeDetectionStrategy, Component, computed, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { ProductService } from 'src/app/core/services/product.service';
 import { ProductAttributeService } from 'src/app/core/services/product-attribute.service';
 import { IBrand } from 'src/app/shared/models/brand';
@@ -92,6 +94,10 @@ export class ShopComponent implements OnInit {
   });
   totalCount = signal<number>(0);
   isLoading  = signal<boolean>(false);
+  readonly loadError = signal<string | null>(null);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly cancelRead = new Subject<void>();
+  private readNumber = 0;
 
   cols           = signal<number>(3);
   isMobileScreen = signal<boolean>(false);
@@ -134,10 +140,7 @@ export class ShopComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     this.checkScreenSize();
-    await Promise.all([
-      await this.getProducts(true),
-      await this.getFilters()
-    ]);
+    await Promise.all([this.getProducts(), this.getFilters()]);
   }
 
   @HostListener('window:resize', ['$event'])
@@ -174,19 +177,27 @@ export class ShopComponent implements OnInit {
     this.filtersHidden.set(!this.filtersHidden());
   }
 
-  // getProducts method
-  async getProducts(isActive?: boolean): Promise<void> {
+  async getProducts(): Promise<void> {
+    const read = ++this.readNumber;
+    this.cancelRead.next();
+    this.loadError.set(null);
     this.isLoading.set(true);
     try {
-      const response = await firstValueFrom(this.productService.getProducts(isActive));
-      if (response) {
-        this.products.set(response.data);
-        this.totalCount.set(response.count);
-      }
+      const response = await firstValueFrom(this.productService.getProducts().pipe(
+        takeUntil(this.cancelRead), takeUntilDestroyed(this.destroyRef)
+      ), { defaultValue: null });
+      // Even a synchronous cache hit resumes on a later microtask.
+      if (!response || read !== this.readNumber) return;
+      this.products.set(response.data);
+      this.totalCount.set(response.count);
     } catch (error) {
-      console.error(error);
+      if (read !== this.readNumber) return;
+      this.products.set([]);
+      this.totalCount.set(0);
+      this.loadError.set(error instanceof HttpErrorResponse && error.status === 400
+        ? TranslationKeys.Shop.SearchLimits : TranslationKeys.Shop.LoadFailed);
     } finally {
-      this.isLoading.set(false);
+      if (read === this.readNumber) this.isLoading.set(false);
     }
   }
 
@@ -258,7 +269,8 @@ export class ShopComponent implements OnInit {
 
   // onSearch method
   async onSearch(): Promise<void> {
-    const term = this.searchTerm().nativeElement.value || '';
+    const term = this.searchTerm().nativeElement.value.trim();
+    this.searchTerm().nativeElement.value = term;
     this.applyParams(params => {
       params.search = term;
       params.pageNumber = 1;

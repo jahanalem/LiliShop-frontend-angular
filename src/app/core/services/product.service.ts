@@ -1,8 +1,10 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
+import { HANDLE_ERROR_LOCALLY } from '../interceptors/local-error-handling';
+import { LanguageService } from './language.service';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, of, tap, throwError } from 'rxjs';
+import { Observable, catchError, of, tap, throwError } from 'rxjs';
 import { IBrand } from 'src/app/shared/models/brand';
-import { PaginationWithData, ProductPagination } from 'src/app/shared/models/pagination';
+import { ProductPagination } from 'src/app/shared/models/pagination';
 import { IProduct, IProductAdmin } from 'src/app/shared/models/product';
 import { ProductQueryParams } from 'src/app/shared/models/productQueryParams';
 import { IProductType } from 'src/app/shared/models/productType';
@@ -21,10 +23,9 @@ export class ProductService {
   brands: IBrand[]              = [];
   types : IProductType[]        = [];
 
-  productCache: Map<any, any> = new Map();
-
-  shopParams: ProductQueryParams           = new ProductQueryParams();
-  pagination: PaginationWithData<IProduct> = new PaginationWithData<IProduct>();
+  private readonly language = inject(LanguageService);
+  private productCache = new Map<string, { results: ProductPagination; timestamp: number }>();
+  private shopParams = new ProductQueryParams();
 
   setShopParams(params: ProductQueryParams): void {
     this.shopParams = params;
@@ -43,91 +44,63 @@ export class ProductService {
     return this.http.get<IProductTranslation[]>(`${this.baseUrl}products/${productId}/translations`);
   }
 
-  getProducts(isActive?: boolean): Observable<ProductPagination> {
+  getProducts(): Observable<ProductPagination> {
+    const params = this.productParams(this.shopParams, true);
+    const url = this.baseUrl + 'products';
     const useCache = environment.useCache;
+    if (!useCache) this.clearProductCache();
 
-    const CACHE_DURATION = 1*60*1000; // 1 minutes in milliseconds
-
-    if (!useCache) {
-      this.productCache.clear();
+    // Key the actual wire request. Repeated attrValues entries retain their boundaries.
+    const key = JSON.stringify([url, this.language.currentCode(), params.toString()]);
+    const cache = this.productCache;
+    const cached = cache.get(key);
+    if (cached && Date.now() - cached.timestamp < 60_000) {
+      return of(cached.results);
     }
 
-    const key = this.generateCacheKey();
+    return this.http.get<ProductPagination>(url, {
+      params, context: new HttpContext().set(HANDLE_ERROR_LOCALLY, true)
+    }).pipe(tap(results => {
+      if (useCache) cache.set(key, { results, timestamp: Date.now() });
+    }));
+  }
 
-    if (useCache && this.productCache.has(key)) {
-      const cachedData = this.productCache.get(key);
-
-      if(cachedData && (Date.now() - cachedData.timestamp < CACHE_DURATION)) {
-        this.pagination = {
-          data     : cachedData.results.data,
-          count    : cachedData.results.count,
-          pageIndex: cachedData.results.pageIndex,
-          pageSize : cachedData.results.pageSize
-        };
-        console.log("Data retrieved from cache!");
-        return of(this.pagination);
-      }
-      else{
-        this.productCache.delete(key);
-        console.log("Cache expired, fetching new data.");
-      }
-    }
-
-    let params = new HttpParams();
-    if (isActive !== undefined) {
-      params = params.append('isActive', isActive.toString());
-    }
-
-    const paramMappings: [keyof ProductQueryParams, string][] = [
-      ['brandId', 'brandId'],
-      ['typeId', 'typeId'],
-      ['sort', 'sort'],
-      ['search', 'search'],
-      ['sale', 'sale'],
-      ['sortDirection', 'sortDirection'],
-      ['pageNumber', 'pageIndex'],
-      ['pageSize', 'pageSize']
-    ];
-
-    paramMappings.forEach(([shopParamKey, paramName]) => {
-      const value = this.shopParams[shopParamKey];
-      if (value !== undefined && value !== 0 && value !== '') {
-        params = params.append(paramName, value.toString());
-      }
+  getManagementProducts(query: ProductQueryParams, isActive?: boolean): Observable<ProductPagination> {
+    // Always use the authorized read. Never persist an administrative page in the public cache.
+    return this.http.get<ProductPagination>(this.baseUrl + 'products/management', {
+      params: this.productParams(query, isActive)
     });
+  }
 
-    // One attrValues entry per attribute; the backend ANDs entries within the same variant.
-    for (const group of this.shopParams.attrValues ?? []) {
-      if (group) {
-        params = params.append('attrValues', group);
-      }
+  private productParams(query: ProductQueryParams, isActive?: boolean): HttpParams {
+    let params = new HttpParams();
+    if (isActive !== undefined) params = params.set('isActive', isActive);
+    if (query.brandId) params = params.set('brandId', query.brandId);
+    if (query.typeId) params = params.set('typeId', query.typeId);
+    if (query.sort) params = params.set('sort', query.sort);
+    if (query.sortDirection) params = params.set('sortDirection', query.sortDirection);
+    if (query.sale) params = params.set('sale', query.sale);
+    const search = query.search?.trim();
+    if (search) params = params.set('search', search);
+    for (const group of query.attrValues ?? []) {
+      if (group) params = params.append('attrValues', group);
     }
-
-    return this.http.get<ProductPagination>(`${this.baseUrl}products`, { observe: 'response', params })
-      .pipe(
-        map(response => {
-          const results = response.body;
-           if(useCache){
-            this.productCache.set(key, { results, timestamp: Date.now() });
-            console.log("Data stored in cache!");
-          }
-          this.pagination = results ?? ({} as ProductPagination);
-          return this.pagination;
-        })
-      );
+    return params.set('pageIndex', query.pageNumber).set('pageSize', query.pageSize);
   }
 
   updateProduct(product: IProductAdmin): Observable<IProduct> {
-    return this.http.put<IProduct>(`${this.baseUrl}products/update/${product.id}`, product);
+    return this.http.put<IProduct>(`${this.baseUrl}products/update/${product.id}`, product)
+      .pipe(tap(() => this.clearProductCache()));
   }
 
   createProduct(product: IProductAdmin): Observable<IProduct> {
-    return this.http.post<IProduct>(`${this.baseUrl}products/create/`, product);
+    return this.http.post<IProduct>(`${this.baseUrl}products/create/`, product)
+      .pipe(tap(() => this.clearProductCache()));
   }
 
   deleteProduct(id: number): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}products/delete/${id}`)
-      .pipe(catchError(error => {
+      .pipe(tap(() => this.clearProductCache()), catchError(error => {
         console.error(error);
         return throwError(() => error);
       }));
@@ -166,7 +139,8 @@ export class ProductService {
   }
 
   clearProductCache(): void {
-    this.productCache.clear();
+    // In-flight reads may finish later. They can only write to the previous map.
+    this.productCache = new Map();
   }
 
   private fetchData<T>(cache: T[], endpoint: string, isActive: boolean | null = null): Observable<T[]> {
@@ -180,18 +154,4 @@ export class ProductService {
       tap(response => { cache = response; })
     );
   }
-  private generateCacheKey(): string {
-    return Object.values(this.shopParams).join('-');
-  }
-
-  // private findProductInCache(id: number): IProduct | undefined {
-  //   for (const products of this.productCache.values()) {
-  //     const product = products.find((p: IProduct) => p.id === id);
-  //     if (product) {
-  //       return product;
-  //     }
-  //   }
-
-  //   return undefined;
-  // }
 }

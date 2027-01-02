@@ -236,7 +236,12 @@
 
   .filters-panel {
     position: fixed;
-    top: 0;
+    // The shop is inside mat-sidenav-content, below the fixed site header.
+    // Match the header breakpoints so the close button remains reachable.
+    inset-block: var(--ls-navbar-h) 0;
+    @include mx.down(mx.$bp-md) {
+      inset-block-start: var(--ls-navbar-h-mobile);
+    }
     inset-inline-start: 0;
     // The drawer is anchored with the logical `inset-inline-start`, but
     // translateX slides along the physical axis. In RTL the panel sits on the
@@ -245,7 +250,6 @@
     transform: translateX(var(--filters-hidden-offset, -100%));
     width: 320px;
     max-width: 85vw;
-    height: 100dvh;
     max-height: none;
     z-index: var(--ls-z-drawer);
     transition: transform var(--ls-dur) var(--ls-ease);

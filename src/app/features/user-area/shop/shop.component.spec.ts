@@ -7,7 +7,8 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ElementRef, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { ProductQueryParams } from 'src/app/shared/models/productQueryParams';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ProductPagination } from 'src/app/shared/models/pagination';
 import { IProductAttribute } from 'src/app/shared/models/productAttribute';
 import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
@@ -94,6 +95,60 @@ describe('ShopComponent', () => {
         vi.spyOn(component, 'getProducts').mockResolvedValue(undefined);
         component.onFilterSelected(testFilterValue, 'brand');
         expect(component.getProducts).toHaveBeenCalled();
+    });
+
+    it('trims an exact SKU, returns to page one and clears text without losing the filters', async () => {
+        vi.spyOn(productService, 'getProducts').mockReturnValue(of({ pageIndex: 1, pageSize: 10, count: 0, data: [] }));
+        Object.assign(component.shopParams(), {
+            pageNumber: 3, brandId: 7, typeId: 8, sort: 'priceAsc', sale: 'sale', attrValues: ['201,202', '101']
+        });
+        const search = component.searchTerm().nativeElement;
+        search.value = '  LS-00.07/A  ';
+        await component.onSearch();
+        expect(productService.getShopParams()).toMatchObject({ pageNumber: 1, search: 'LS-00.07/A' });
+        search.value = '   ';
+        await component.onSearch();
+        expect(productService.getShopParams()).toMatchObject({
+            pageNumber: 1, search: '', brandId: 7, typeId: 8, sort: 'priceAsc', sale: 'sale', attrValues: ['201,202', '101']
+        });
+        expect(search.value).toBe('');
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.no-products-message[role="status"]')).toBeTruthy();
+    });
+
+    it('cancels the previous read and ignores a pending cache completion', async () => {
+        const first = new Subject<ProductPagination>();
+        const latest = new Subject<ProductPagination>();
+        vi.spyOn(productService, 'getProducts').mockReturnValueOnce(first)
+            .mockReturnValueOnce(of({ pageIndex: 1, pageSize: 10, count: 99, data: [] }))
+            .mockReturnValueOnce(latest);
+        const old = component.getProducts();
+        const cached = component.getProducts();
+        const current = component.getProducts();
+        expect(first.observed).toBe(false);
+        await Promise.all([old, cached]);
+        expect(component.isLoading()).toBe(true);
+        expect(component.totalCount()).toBe(0);
+        latest.next({ pageIndex: 1, pageSize: 10, count: 4, data: [] });
+        await current;
+        expect(component.totalCount()).toBe(4);
+        expect(component.isLoading()).toBe(false);
+    });
+
+    it('distinguishes a failed request from an empty page and supports retry', async () => {
+        vi.spyOn(productService, 'getProducts')
+            .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+            .mockReturnValueOnce(of({ pageIndex: 1, pageSize: 10, count: 0, data: [] }))
+            .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400 })));
+        await component.getProducts();
+        fixture.detectChanges();
+        expect(component.loadError()).toBe('Shop.LoadFailed');
+        expect(fixture.nativeElement.querySelector('.no-products-message[role="status"]')).toBeNull();
+        fixture.nativeElement.querySelector('[role="alert"] button').click();
+        await fixture.whenStable();
+        expect(component.loadError()).toBeNull();
+        await component.getProducts();
+        expect(component.loadError()).toBe('Shop.SearchLimits');
     });
 
     describe('filter state survives leaving and returning to the shop page', () => {
